@@ -1,0 +1,28 @@
+package com.proyecto.myapplicationtinkuy.data.local.entity
+
+import androidx.room.ColumnInfo
+import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.PrimaryKey
+
+@Entity(tableName = "carts")
+data class CartEntity(
+    @PrimaryKey @ColumnInfo(name = "owner_id") val ownerId: String,
+    @ColumnInfo(name = "checkout_id") val checkoutId: String
+)
+
+@Entity(
+    tableName = "cart_items",
+    primaryKeys = ["owner_id", "product_id"],
+    foreignKeys = [ForeignKey(
+        entity = CartEntity::class,
+        parentColumns = ["owner_id"],
+        childColumns = ["owner_id"],
+        onDelete = ForeignKey.CASCADE
+    )]
+)
+data class CartItemEntity(
+    @ColumnInfo(name = "owner_id") val ownerId: String,
+    @ColumnInfo(name = "product_id") val productId: String,
+    val quantity: Int
+)

@@ -15,7 +15,7 @@ class FirebaseAuthRepository(
 ) : AuthRepository {
 
     override val currentUser: AuthUser?
-        get() = auth.currentUser?.let { AuthUser(it.displayName, it.email, it.isEmailVerified) }
+        get() = auth.currentUser?.let { AuthUser(it.uid, it.displayName, it.email, it.isEmailVerified) }
 
     override suspend fun login(email: String, password: String) = safe {
         auth.signInWithEmailAndPassword(email, password).await()

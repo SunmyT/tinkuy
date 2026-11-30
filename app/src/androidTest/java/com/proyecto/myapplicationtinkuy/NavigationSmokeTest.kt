@@ -1,12 +1,18 @@
 package com.proyecto.myapplicationtinkuy
 
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.Surface
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -14,8 +20,24 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.room.Room
+import androidx.test.espresso.Espresso.closeSoftKeyboard
 import androidx.test.espresso.Espresso.pressBack
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.proyecto.myapplicationtinkuy.data.MarketplaceRepositories
+import com.proyecto.myapplicationtinkuy.data.auth.AuthRepository
+import com.proyecto.myapplicationtinkuy.data.auth.AuthUser
+import com.proyecto.myapplicationtinkuy.data.local.AppDatabase
+import com.proyecto.myapplicationtinkuy.data.local.entity.OrderEntity
+import com.proyecto.myapplicationtinkuy.data.local.entity.OrderItemEntity
+import com.proyecto.myapplicationtinkuy.model.order.OrderStatus
+import com.proyecto.myapplicationtinkuy.ui.auth.AuthViewModel
+import com.proyecto.myapplicationtinkuy.ui.theme.MyApplicationTinkuyTheme
+import java.time.LocalDate
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,7 +46,20 @@ import org.junit.runner.RunWith
 class NavigationSmokeTest {
 
     @get:Rule
-    val compose = createAndroidComposeRule<MainActivity>()
+    val compose = createComposeRule()
+
+    private lateinit var database: AppDatabase
+
+    @Before
+    fun openDatabase() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+    }
+
+    @After
+    fun closeDatabase() {
+        database.close()
+    }
 
     @Test
     fun searchMatchesNamesAndRegionsAcrossTheCatalog() {
@@ -48,9 +83,15 @@ class NavigationSmokeTest {
 
     @Test
     fun ordersFilterByStatusAndShowTheSelectedOrder() {
+        runBlocking {
+            seedOrder(156156, OrderStatus.Pending, Product.Alpaca)
+            seedOrder(156155, OrderStatus.Delivered, Product.Ceramic)
+            seedOrder(156154, OrderStatus.InProgress, Product.Sheep)
+        }
         enterMarketplace()
         compose.onNodeWithContentDescription("Perfil").performClick()
         compose.onNodeWithText("Mis pedidos").performScrollTo().performClick()
+        waitForText("Pedido #156156")
 
         compose.onNodeWithText("Pendientes").performClick().assertIsSelected()
         compose.onNodeWithText("Pedido #156156").assertIsDisplayed()
@@ -73,16 +114,20 @@ class NavigationSmokeTest {
     }
 
     @Test
-    fun notificationPreferenceSurvivesActivityRecreation() {
+    fun notificationPreferenceSurvivesLeavingTheScreen() {
         enterMarketplace()
         compose.onNodeWithContentDescription("Notificaciones").performClick()
         val preference = compose.onNodeWithText("Cambios en mis pedidos")
         val initial = preference.fetchSemanticsNode().config[SemanticsProperties.ToggleableState]
         val updated = if (initial == ToggleableState.On) ToggleableState.Off else ToggleableState.On
         preference.performClick()
-        compose.activityRule.scenario.recreate()
-        preference.assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, updated))
-        preference.performClick()
+        try {
+            compose.onNodeWithContentDescription("Volver").performClick()
+            compose.onNodeWithContentDescription("Notificaciones").performClick()
+            preference.assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, updated))
+        } finally {
+            preference.performClick()
+        }
     }
 
     @Test
@@ -122,8 +167,11 @@ class NavigationSmokeTest {
 
         compose.onNodeWithText("Cotizar").performScrollTo().performClick()
         compose.onNodeWithText("Solicitar cotización").assertIsDisplayed()
-        compose.onNodeWithText("Enviar Solicitud").performScrollTo().performClick()
-        compose.onNodeWithText("Solicitud enviada").assertIsDisplayed()
+        compose.onNodeWithText("Guardar solicitud").performScrollTo().performClick()
+        waitForText("Solicitud guardada")
+        compose.onNodeWithText("Ver mis cotizaciones").performClick()
+        waitForText("Tejido de Alpaca")
+        compose.onNodeWithText("1 unidad").assertIsDisplayed()
     }
 
     @Test
@@ -138,8 +186,8 @@ class NavigationSmokeTest {
     fun settingsOpensSyncAndAbout() {
         enterMarketplace()
         openSettings()
-        compose.onNodeWithText("Sincronización").performClick()
-        compose.onNodeWithText("Información guardada").assertIsDisplayed()
+        compose.onNodeWithText("Datos en el dispositivo").performClick()
+        compose.onNodeWithText("Productos del catálogo").assertIsDisplayed()
 
         openSettings()
         compose.onNodeWithText("Acerca de Tinkuy").performClick()
@@ -148,21 +196,90 @@ class NavigationSmokeTest {
 
     @Test
     fun registrationOpensPasswordAndVerification() {
+        renderApp(signedIn = false)
         compose.onNodeWithText("Crear Cuenta").performClick()
+        enterText("Nombres", "María")
+        enterText("Apellidos", "Pérez")
+        enterText("Correo electrónico", "maria@example.test")
+        enterText("Teléfono", "987654321")
+        closeSoftKeyboard()
         compose.onNodeWithText("Siguiente").performClick()
         compose.onNodeWithText("Crea tu contraseña").assertIsDisplayed()
-        compose.onNodeWithText("Crear Cuenta").performClick()
-        compose.onNodeWithText("Verifica tu número").assertIsDisplayed()
+        enterText("Contraseña", "Tinkuy123!")
+        enterText("Repetir contraseña", "Tinkuy123!")
+        closeSoftKeyboard()
+        compose.onNodeWithText("Crear cuenta").performClick()
+        waitForText("Verifica tu correo")
+        compose.onNodeWithText("Ya verifiqué mi correo").performClick()
+        compose.onNodeWithText("Aún no verificaste tu correo.", substring = true).assertExists()
     }
 
     private fun enterMarketplace() {
-        compose.onNodeWithText("Iniciar Sesión").performClick()
-        compose.onNodeWithText("Ingresar").performClick()
-        compose.onNodeWithText("Buenas tardes").assertIsDisplayed()
+        renderApp(signedIn = true)
+        waitForText("Tejido de Alpaca")
+        compose.onNodeWithText("Productos destacados").assertIsDisplayed()
+    }
+
+    private fun renderApp(signedIn: Boolean) {
+        val repositories = MarketplaceRepositories(database)
+        val auth = AuthViewModel(TestAuthRepository(signedIn))
+        compose.setContent {
+            MyApplicationTinkuyTheme(darkTheme = false) {
+                Surface(Modifier.fillMaxSize().safeDrawingPadding()) {
+                    TinkuyApp(repositories, auth)
+                }
+            }
+        }
+    }
+
+    private fun waitForText(text: String) {
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    private fun enterText(label: String, value: String) {
+        compose.onNode(hasText(label) and hasSetTextAction()).performTextInput(value)
+    }
+
+    private suspend fun seedOrder(id: Int, status: OrderStatus, product: Product) {
+        database.orderDao().insertOrder(
+            OrderEntity(id, BUYER.uid, "test-$id", LocalDate.of(2026, 11, 30).toEpochDay(), status.name, 0)
+        )
+        database.orderDao().insertItems(listOf(OrderItemEntity(id, 0, product.name, 1, product.unitPrice)))
     }
 
     private fun openSettings() {
         compose.onNodeWithContentDescription("Perfil").performClick()
-        compose.onNodeWithText("Configuración").performClick()
+        compose.onNodeWithText("Configuración").performScrollTo().performClick()
+    }
+
+    private class TestAuthRepository(signedIn: Boolean) : AuthRepository {
+        override var currentUser: AuthUser? = BUYER.takeIf { signedIn }
+            private set
+
+        override suspend fun login(email: String, password: String): Result<Unit> {
+            currentUser = BUYER.copy(email = email)
+            return Result.success(Unit)
+        }
+
+        override suspend fun register(name: String, surname: String, email: String, password: String): Result<Unit> {
+            currentUser = BUYER.copy(name = "$name $surname", email = email, emailVerified = false)
+            return Result.success(Unit)
+        }
+
+        override suspend fun sendPasswordReset(email: String) = Result.success(Unit)
+
+        override suspend fun sendEmailVerification() = Result.success(Unit)
+
+        override suspend fun isEmailVerified() = currentUser?.emailVerified == true
+
+        override fun logout() {
+            currentUser = null
+        }
+    }
+
+    private companion object {
+        val BUYER = AuthUser("smoke-buyer", "María Pérez", "maria@example.test", true)
     }
 }

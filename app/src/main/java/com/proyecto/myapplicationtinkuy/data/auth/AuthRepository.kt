@@ -1,6 +1,6 @@
 package com.proyecto.myapplicationtinkuy.data.auth
 
-data class AuthUser(val name: String?, val email: String?, val emailVerified: Boolean)
+data class AuthUser(val uid: String, val name: String?, val email: String?, val emailVerified: Boolean)
 
 interface AuthRepository {
     val currentUser: AuthUser?
