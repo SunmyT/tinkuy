@@ -29,8 +29,9 @@ import com.proyecto.myapplicationtinkuy.AppIcon
 import com.proyecto.myapplicationtinkuy.TinkuyIcon
 import com.proyecto.myapplicationtinkuy.Product
 import com.proyecto.myapplicationtinkuy.soles
-import com.proyecto.myapplicationtinkuy.ui.order.OrderStatus
-import com.proyecto.myapplicationtinkuy.ui.order.ShopOrderItem
+import com.proyecto.myapplicationtinkuy.model.order.OrderStatus
+import com.proyecto.myapplicationtinkuy.model.order.ShopOrderItem
+import com.proyecto.myapplicationtinkuy.ui.order.label
 import com.proyecto.myapplicationtinkuy.ui.order.quantityLabel
 import com.proyecto.myapplicationtinkuy.ui.theme.AppBackground
 import com.proyecto.myapplicationtinkuy.ui.theme.Ink

@@ -44,6 +44,11 @@ internal fun DetailScreen(
     product: Product,
     go: (Screen) -> Unit,
     back: () -> Unit,
+    isFavorite: Boolean,
+    canToggleFavorite: Boolean,
+    onToggleFavorite: () -> Unit,
+    cartBusy: Boolean,
+    actionError: String?,
     add: () -> Unit
 ) = Page(Screen.Detail, go) {
 
@@ -84,18 +89,19 @@ internal fun DetailScreen(
                 }
 
                 IconButton(
-                    onClick = { go(Screen.Favorites) },
+                    onClick = onToggleFavorite,
+                    enabled = canToggleFavorite,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(12.dp)
-                        .background(Color.White, CircleShape)
+                        .background(if (isFavorite) TinkuyGreen else Color.White, CircleShape)
                         .semantics {
-                            contentDescription = "Favoritos"
+                            contentDescription = if (isFavorite) "Quitar de favoritos" else "Guardar en favoritos"
                         }
                 ) {
                     TinkuyIcon(
                         AppIcon.Heart,
-                        tint = TinkuyGreen
+                        tint = if (isFavorite) Color.White else TinkuyGreen
                     )
                 }
 
@@ -291,6 +297,9 @@ internal fun DetailScreen(
                     comment = "Buen producto y buena presentación."
                 )
 
+                if (actionError != null) {
+                    Text(actionError, color = androidx.compose.material3.MaterialTheme.colorScheme.error)
+                }
                 Spacer(Modifier.height(16.dp))
             }
         }
@@ -315,12 +324,11 @@ internal fun DetailScreen(
             }
 
             BlackButton(
-                label = "Agregar",
-                modifier = Modifier.weight(1f)
-            ) {
-                add()
-                go(Screen.Cart)
-            }
+                label = if (cartBusy) "Guardando…" else "Agregar",
+                modifier = Modifier.weight(1f),
+                enabled = !cartBusy,
+                action = add
+            )
         }
     }
 }

@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.proyecto.myapplicationtinkuy.Screen
+import com.proyecto.myapplicationtinkuy.model.order.ShopOrder
 import com.proyecto.myapplicationtinkuy.ui.components.Header
 import com.proyecto.myapplicationtinkuy.ui.components.OrderAmount
 import com.proyecto.myapplicationtinkuy.ui.components.OrderBadge

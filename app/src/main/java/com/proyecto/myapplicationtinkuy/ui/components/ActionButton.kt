@@ -18,10 +18,12 @@ import com.proyecto.myapplicationtinkuy.ui.theme.TinkuyGreen
 internal fun BlackButton(
     label: String,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     action: () -> Unit
 ) {
     Button(
         onClick = action,
+        enabled = enabled,
         modifier = modifier.heightIn(min = 48.dp),
         shape = RoundedCornerShape(16.dp),
         colors = ButtonDefaults.buttonColors(

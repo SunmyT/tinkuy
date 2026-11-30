@@ -4,15 +4,78 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+import com.proyecto.myapplicationtinkuy.data.local.dao.BuyerDao
+import com.proyecto.myapplicationtinkuy.data.local.dao.CartDao
+import com.proyecto.myapplicationtinkuy.data.local.dao.OrderDao
 import com.proyecto.myapplicationtinkuy.data.local.dao.ProductDao
+import com.proyecto.myapplicationtinkuy.data.local.dao.QuoteDao
+import com.proyecto.myapplicationtinkuy.data.local.entity.BuyerProfileEntity
+import com.proyecto.myapplicationtinkuy.data.local.entity.CartEntity
+import com.proyecto.myapplicationtinkuy.data.local.entity.CartItemEntity
+import com.proyecto.myapplicationtinkuy.data.local.entity.DismissedProposalEntity
+import com.proyecto.myapplicationtinkuy.data.local.entity.FavoriteEntity
+import com.proyecto.myapplicationtinkuy.data.local.entity.OrderEntity
+import com.proyecto.myapplicationtinkuy.data.local.entity.OrderItemEntity
 import com.proyecto.myapplicationtinkuy.data.local.entity.ProductEntity
+import com.proyecto.myapplicationtinkuy.data.local.entity.QuoteEntity
+import com.proyecto.myapplicationtinkuy.data.local.entity.createQuotesTable
+import com.proyecto.myapplicationtinkuy.data.local.migration.migrateCartToV3
 
-@Database(entities = [ProductEntity::class], version = 1, exportSchema = false)
+@Database(
+    entities = [
+        ProductEntity::class, OrderEntity::class, OrderItemEntity::class,
+        CartEntity::class, CartItemEntity::class, QuoteEntity::class,
+        BuyerProfileEntity::class, FavoriteEntity::class, DismissedProposalEntity::class
+    ],
+    version = 3,
+    exportSchema = false
+)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun productDao(): ProductDao
+    abstract fun orderDao(): OrderDao
+    abstract fun cartDao(): CartDao
+    abstract fun quoteDao(): QuoteDao
+    abstract fun buyerDao(): BuyerDao
 
     companion object {
         @Volatile private var instance: AppDatabase? = null
+
+        internal val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS orders (
+                        id INTEGER NOT NULL PRIMARY KEY,
+                        owner_id TEXT NOT NULL,
+                        request_id TEXT NOT NULL,
+                        created_epoch_day INTEGER NOT NULL,
+                        status TEXT NOT NULL,
+                        shipping INTEGER NOT NULL
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_orders_owner_id_request_id ON orders (owner_id, request_id)")
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS order_items (
+                        order_id INTEGER NOT NULL,
+                        position INTEGER NOT NULL,
+                        product_id TEXT NOT NULL,
+                        quantity INTEGER NOT NULL,
+                        unit_price INTEGER NOT NULL,
+                        PRIMARY KEY(order_id, position),
+                        FOREIGN KEY(order_id) REFERENCES orders(id) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                """.trimIndent())
+            }
+        }
+
+        internal val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                migrateCartToV3(db)
+                createQuotesTable(db)
+                createBuyerTables(db)
+            }
+        }
 
         fun get(context: Context): AppDatabase =
             instance ?: synchronized(this) {
@@ -20,7 +83,7 @@ abstract class AppDatabase : RoomDatabase() {
                     context.applicationContext,
                     AppDatabase::class.java,
                     "tinkuy.db"
-                ).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
             }
     }
 }

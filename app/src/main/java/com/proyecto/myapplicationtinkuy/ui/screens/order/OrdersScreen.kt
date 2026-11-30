@@ -37,6 +37,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.proyecto.myapplicationtinkuy.AppIcon
 import com.proyecto.myapplicationtinkuy.Screen
+import com.proyecto.myapplicationtinkuy.model.order.ShopOrder
 import com.proyecto.myapplicationtinkuy.TinkuyIcon
 import com.proyecto.myapplicationtinkuy.soles
 import com.proyecto.myapplicationtinkuy.ui.components.Header
@@ -55,7 +56,8 @@ internal fun OrdersScreen(
     onFilter: (OrderFilter) -> Unit,
     onOpen: (ShopOrder) -> Unit,
     go: (Screen) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    historyMessage: String? = null
 ) = Page(Screen.Orders, go) {
     val visibleOrders = orders.filter {
         filter.status == null || it.status == filter.status
@@ -63,6 +65,10 @@ internal fun OrdersScreen(
 
     Column(Modifier.fillMaxSize()) {
         Header("Mis pedidos", back = onBack)
+
+        if (historyMessage != null) {
+            Text(historyMessage, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = Muted)
+        }
 
         OrderFilters(
             filter,
