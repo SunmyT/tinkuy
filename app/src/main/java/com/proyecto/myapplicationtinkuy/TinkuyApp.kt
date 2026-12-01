@@ -44,7 +44,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-
+import com.proyecto.myapplicationtinkuy.ui.quote.ProposalsRoute
 
 internal val Accent = Color(0xFF17594D)
 internal val AccentSoft = Color(0xFFE4F0EA)
@@ -223,14 +223,7 @@ internal fun TinkuyApp(repositories: MarketplaceRepositories, authVm: AuthViewMo
         )
         Screen.About -> About(go)
         Screen.Requests -> QuoteRequestsScreen(go, quotes.value.orEmpty(), quotes.message, back)
-        Screen.Proposals -> Proposals(
-            go,
-            controller.handledProposals(orders, dismissed.value.orEmpty()),
-            controller.busy(MarketplaceWrite.Proposal) || dismissed.message != null || history.message != null,
-            controller.error(MarketplaceWrite.Proposal) ?: dismissed.message,
-            onAccept = controller::acceptProposal,
-            onReject = controller::rejectProposal
-        )
+        Screen.Proposals -> ProposalsRoute(ownerId, repositories, orders, go, controller::openOrder)
     }
 }
 

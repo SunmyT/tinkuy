@@ -56,5 +56,6 @@ private fun QuoteEntity.toModel() = ShopQuote(
     producer = producer,
     quantity = quantity,
     note = note,
-    createdAtMillis = createdAtMillis
+    createdAtMillis = createdAtMillis,
+    productId = productId
 )

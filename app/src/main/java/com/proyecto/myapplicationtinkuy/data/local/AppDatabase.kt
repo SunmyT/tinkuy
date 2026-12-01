@@ -10,6 +10,7 @@ import com.proyecto.myapplicationtinkuy.data.local.dao.BuyerDao
 import com.proyecto.myapplicationtinkuy.data.local.dao.CartDao
 import com.proyecto.myapplicationtinkuy.data.local.dao.OrderDao
 import com.proyecto.myapplicationtinkuy.data.local.dao.ProductDao
+import com.proyecto.myapplicationtinkuy.data.local.dao.ProposalDao
 import com.proyecto.myapplicationtinkuy.data.local.dao.QuoteDao
 import com.proyecto.myapplicationtinkuy.data.local.entity.BuyerProfileEntity
 import com.proyecto.myapplicationtinkuy.data.local.entity.CartEntity
@@ -19,17 +20,20 @@ import com.proyecto.myapplicationtinkuy.data.local.entity.FavoriteEntity
 import com.proyecto.myapplicationtinkuy.data.local.entity.OrderEntity
 import com.proyecto.myapplicationtinkuy.data.local.entity.OrderItemEntity
 import com.proyecto.myapplicationtinkuy.data.local.entity.ProductEntity
+import com.proyecto.myapplicationtinkuy.data.local.entity.ProposalEntity
 import com.proyecto.myapplicationtinkuy.data.local.entity.QuoteEntity
 import com.proyecto.myapplicationtinkuy.data.local.entity.createQuotesTable
+import com.proyecto.myapplicationtinkuy.data.local.migration.createProposalsTable
 import com.proyecto.myapplicationtinkuy.data.local.migration.migrateCartToV3
 
 @Database(
     entities = [
         ProductEntity::class, OrderEntity::class, OrderItemEntity::class,
         CartEntity::class, CartItemEntity::class, QuoteEntity::class,
-        BuyerProfileEntity::class, FavoriteEntity::class, DismissedProposalEntity::class
+        BuyerProfileEntity::class, FavoriteEntity::class, DismissedProposalEntity::class,
+        ProposalEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -38,6 +42,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun cartDao(): CartDao
     abstract fun quoteDao(): QuoteDao
     abstract fun buyerDao(): BuyerDao
+    abstract fun proposalDao(): ProposalDao
 
     companion object {
         @Volatile private var instance: AppDatabase? = null
@@ -77,13 +82,21 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                createProposalsTable(db)
+            }
+        }
+
         fun get(context: Context): AppDatabase =
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
                     context.applicationContext,
                     AppDatabase::class.java,
                     "tinkuy.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .build()
+                    .also { instance = it }
             }
     }
 }
