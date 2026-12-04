@@ -1,6 +1,7 @@
 package com.proyecto.myapplicationtinkuy.model.order
 
 import com.proyecto.myapplicationtinkuy.Product
+import com.proyecto.myapplicationtinkuy.sync.SyncStatus
 import java.io.Serializable
 import java.time.LocalDate
 
@@ -43,6 +44,22 @@ internal data class ShopOrderItem(
     val subtotal: Int get() = quantity * unitPrice
 }
 
+/** Se lanza al intentar un cambio de estado que el contrato no permite (por ejemplo PENDING -> DELIVERED). */
+internal class InvalidOrderTransitionException(
+    val from: OrderStatus,
+    val to: OrderStatus
+) : IllegalStateException("Transición de pedido no permitida: $from -> $to")
+
+/** Registro de un cambio de estado: quién, cuándo y de qué estado a cuál. [from] es null en la creación. */
+internal data class OrderEvent(
+    val id: String,
+    val orderId: String,
+    val from: OrderStatus?,
+    val to: OrderStatus,
+    val actorId: String,
+    val createdAt: Long
+)
+
 /** De dónde nace el pedido: confirmación del carrito o propuesta aceptada. */
 internal enum class OrderSourceType { CART, PROPOSAL }
 
@@ -55,7 +72,8 @@ internal data class ShopOrder(
     val buyerId: String = "",
     val producerId: String = "",
     val sourceType: OrderSourceType = OrderSourceType.CART,
-    val sourceId: String = ""
+    val sourceId: String = "",
+    val syncStatus: SyncStatus = SyncStatus.PENDING_CREATE
 ) {
     /** Compatibilidad con el código que identificaba el origen como `requestId`. */
     val requestId: String? get() = sourceId.takeIf { it.isNotEmpty() }
