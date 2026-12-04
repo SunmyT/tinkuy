@@ -166,7 +166,7 @@ internal fun TrackingItem(item: ShopOrderItem) {
 
         Column(Modifier.weight(1f)) {
             Text(
-                item.product.title,
+                item.productName,
                 color = Ink,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Medium

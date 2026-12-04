@@ -7,6 +7,7 @@ import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.proyecto.myapplicationtinkuy.data.local.AppDatabase
+import com.proyecto.myapplicationtinkuy.data.local.migration.migrateOrderMoneyToV6
 import com.proyecto.myapplicationtinkuy.data.local.migration.migrateOrderStatusesToV5
 import com.proyecto.myapplicationtinkuy.data.local.migration.migrateOrdersToV4
 import java.util.UUID
@@ -86,6 +87,47 @@ class OrderMigrationTest {
     }
 
     @Test
+    fun linesGetAHistoricalNameAndPricesAndShippingBecomeCents() {
+        val name = "order-v3-" + UUID.randomUUID() + ".db"
+        try {
+            openLegacyDatabase(name).use { db ->
+                migrateOrdersToV4(db)
+                migrateOrderStatusesToV5(db)
+                migrateOrderMoneyToV6(db)
+
+                db.query("SELECT shipping_cents FROM orders WHERE request_id = 'cart-1'").use { c ->
+                    c.moveToFirst()
+                    assertEquals(1_000L, c.getLong(0)) // 10 soles
+                }
+                db.query(
+                    "SELECT i.product_name, i.quantity, i.unit_price_cents FROM order_items i " +
+                        "JOIN orders o ON o.id = i.order_id WHERE o.request_id = 'cart-1'"
+                ).use { c ->
+                    c.moveToFirst()
+                    assertEquals("Tejido de Alpaca", c.getString(0)) // nombre tomado del catálogo
+                    assertEquals(2, c.getInt(1))
+                    assertEquals(8_500L, c.getLong(2)) // 85 soles
+                }
+                // Producto que ya no está en el catálogo: se usa su id como nombre.
+                db.query("SELECT product_name FROM order_items WHERE product_id = 'Ceramic'").use { c ->
+                    c.moveToFirst()
+                    assertEquals("Ceramic", c.getString(0))
+                }
+                // El orden de la lista se conserva.
+                db.query("SELECT request_id FROM orders ORDER BY rowid").use { c ->
+                    val requests = buildList { while (c.moveToNext()) add(c.getString(0)) }
+                    assertEquals(listOf("sample-proposal:Sheep", "cart-2", "cart-1"), requests)
+                }
+                db.query("SELECT name FROM sqlite_master WHERE name IN ('orders_stage','order_items_stage')").use {
+                    assertEquals(0, it.count)
+                }
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
     fun migratedTablesMatchTheOnesRoomCreatesFromTheEntities() {
         val legacyName = "order-v3-" + UUID.randomUUID() + ".db"
         val freshName = "order-fresh-" + UUID.randomUUID() + ".db"
@@ -94,6 +136,8 @@ class OrderMigrationTest {
             val expected = fresh.openHelper.writableDatabase
             openLegacyDatabase(legacyName).use { migrated ->
                 migrateOrdersToV4(migrated)
+                migrateOrderStatusesToV5(migrated)
+                migrateOrderMoneyToV6(migrated)
                 for (table in listOf("orders", "order_items")) {
                     assertEquals("Columnas de $table", describeColumns(expected, table), describeColumns(migrated, table))
                     assertEquals("Índices de $table", describeIndices(expected, table), describeIndices(migrated, table))
@@ -111,6 +155,14 @@ class OrderMigrationTest {
     private fun openLegacyDatabase(name: String): SupportSQLiteDatabase {
         val callback = object : SupportSQLiteOpenHelper.Callback(3) {
             override fun onCreate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE products (
+                        id TEXT NOT NULL PRIMARY KEY, title TEXT NOT NULL, producer TEXT NOT NULL,
+                        region TEXT NOT NULL, unitPrice INTEGER NOT NULL, category TEXT,
+                        description TEXT NOT NULL, photoName TEXT NOT NULL
+                    )
+                """.trimIndent())
+                db.execSQL("INSERT INTO products VALUES ('Alpaca','Tejido de Alpaca','Tejidos Killa','Cusco',85,'Textiles','','Alpaca')")
                 db.execSQL("""
                     CREATE TABLE orders (
                         id INTEGER NOT NULL PRIMARY KEY, owner_id TEXT NOT NULL, request_id TEXT NOT NULL,
