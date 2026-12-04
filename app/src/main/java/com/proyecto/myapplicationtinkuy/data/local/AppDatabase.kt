@@ -23,6 +23,7 @@ import com.proyecto.myapplicationtinkuy.data.local.entity.QuoteEntity
 import com.proyecto.myapplicationtinkuy.data.local.entity.createQuotesTable
 import com.proyecto.myapplicationtinkuy.data.local.migration.migrateCartToV3
 import com.proyecto.myapplicationtinkuy.data.local.migration.migrateOrderMoneyToV6
+import com.proyecto.myapplicationtinkuy.data.local.migration.migrateOrderOriginToV7
 import com.proyecto.myapplicationtinkuy.data.local.migration.migrateOrderStatusesToV5
 import com.proyecto.myapplicationtinkuy.data.local.migration.migrateOrdersToV4
 
@@ -32,7 +33,7 @@ import com.proyecto.myapplicationtinkuy.data.local.migration.migrateOrdersToV4
         CartEntity::class, CartItemEntity::class, QuoteEntity::class,
         BuyerProfileEntity::class, FavoriteEntity::class, DismissedProposalEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -98,13 +99,19 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                migrateOrderOriginToV7(db)
+            }
+        }
+
         fun get(context: Context): AppDatabase =
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
                     context.applicationContext,
                     AppDatabase::class.java,
                     "tinkuy.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7).build().also { instance = it }
             }
     }
 }

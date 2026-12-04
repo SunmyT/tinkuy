@@ -5,6 +5,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.proyecto.myapplicationtinkuy.data.local.AppDatabase
 import com.proyecto.myapplicationtinkuy.data.repository.RoomOrderRepository
+import com.proyecto.myapplicationtinkuy.model.order.OrderSourceType
 import com.proyecto.myapplicationtinkuy.model.order.OrderStatus
 import com.proyecto.myapplicationtinkuy.model.order.ShopOrderItem
 import java.util.UUID
@@ -51,6 +52,33 @@ class RoomOrderRepositoryTest {
     }
 
     @Test
+    fun createRecordsBuyerProducerAndSourceAndIsIdempotentPerSource() = runBlocking {
+        val name = "source-" + UUID.randomUUID() + ".db"
+        val items = listOf(ShopOrderItem(Product.Retablo, 1, unitPrice = 95))
+        try {
+            withDatabase(name) { database ->
+                val repo = RoomOrderRepository(database)
+                val proposal = repo.create("buyer-a", "producer-1", OrderSourceType.PROPOSAL, "proposal-9", items)
+                assertEquals("buyer-a", proposal.buyerId)
+                assertEquals("producer-1", proposal.producerId)
+                assertEquals(OrderSourceType.PROPOSAL, proposal.sourceType)
+                assertEquals("proposal-9", proposal.sourceId)
+
+                // Mismo comprador + origen + id: devuelve el mismo pedido.
+                assertEquals(proposal.id, repo.create("buyer-a", "producer-1", OrderSourceType.PROPOSAL, "proposal-9", items).id)
+                // Otro tipo de origen con el mismo id, u otro comprador: son pedidos distintos.
+                assertNotEquals(proposal.id, repo.create("buyer-a", "producer-1", OrderSourceType.CART, "proposal-9", items).id)
+                assertNotEquals(proposal.id, repo.create("buyer-b", "producer-1", OrderSourceType.PROPOSAL, "proposal-9", items).id)
+
+                assertEquals(2, repo.observeByOwner("buyer-a").first().size)
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+        Unit
+    }
+
+    @Test
     fun migrationKeepsExistingProductsAndEnablesOrders() = runBlocking {
         val name = "room-v1-" + UUID.randomUUID() + ".db"
         try {
@@ -85,7 +113,7 @@ class RoomOrderRepositoryTest {
 
     private suspend fun <T> withDatabase(name: String, test: suspend (AppDatabase) -> T): T {
         val database = Room.databaseBuilder(context, AppDatabase::class.java, name)
-            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6)
+            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7)
             .build()
         return try {
             test(database)
