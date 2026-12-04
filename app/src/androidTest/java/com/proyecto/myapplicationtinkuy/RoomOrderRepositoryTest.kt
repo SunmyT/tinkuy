@@ -32,6 +32,7 @@ class RoomOrderRepositoryTest {
                 val retry = async { repo.createPending("buyer-a", "checkout-1", items) }
                 val saved = first.await()
                 assertEquals(saved.id, retry.await().id)
+                UUID.fromString(saved.id) // el ID es un UUID de texto
                 assertEquals(OrderStatus.Pending, saved.status)
                 assertNotEquals(saved.id, repo.createPending("buyer-b", "checkout-1", items).id)
                 saved
@@ -84,7 +85,7 @@ class RoomOrderRepositoryTest {
 
     private suspend fun <T> withDatabase(name: String, test: suspend (AppDatabase) -> T): T {
         val database = Room.databaseBuilder(context, AppDatabase::class.java, name)
-            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3)
+            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4)
             .build()
         return try {
             test(database)

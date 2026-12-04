@@ -1,0 +1,154 @@
+package com.proyecto.myapplicationtinkuy
+
+import androidx.room.Room
+import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteOpenHelper
+import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.proyecto.myapplicationtinkuy.data.local.AppDatabase
+import com.proyecto.myapplicationtinkuy.data.local.migration.migrateOrdersToV4
+import java.util.UUID
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class OrderMigrationTest {
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+
+    @Test
+    fun existingOrdersKeepTheirItemsDataAndDisplayOrderWithUuidIds() {
+        val name = "order-v3-" + UUID.randomUUID() + ".db"
+        try {
+            openLegacyDatabase(name).use { db ->
+                migrateOrdersToV4(db)
+
+                db.query("SELECT id, owner_id, request_id, created_epoch_day, status, shipping FROM orders ORDER BY rowid").use { c ->
+                    assertEquals(3, c.count)
+                    val requests = mutableListOf<String>()
+                    val ids = mutableSetOf<String>()
+                    while (c.moveToNext()) {
+                        UUID.fromString(c.getString(0)) // todos son UUID válidos
+                        ids += c.getString(0)
+                        requests += c.getString(2)
+                    }
+                    assertEquals(3, ids.size)
+                    assertEquals(listOf("sample-proposal:Sheep", "cart-2", "cart-1"), requests)
+                }
+                db.query("SELECT owner_id, created_epoch_day, status, shipping FROM orders WHERE request_id = 'cart-1'").use { c ->
+                    c.moveToFirst()
+                    assertEquals("buyer-a", c.getString(0))
+                    assertEquals(20_422L, c.getLong(1))
+                    assertEquals("Pending", c.getString(2))
+                    assertEquals(10, c.getInt(3))
+                }
+
+                db.query(
+                    "SELECT o.request_id, i.position, i.product_id, i.quantity, i.unit_price " +
+                        "FROM order_items i JOIN orders o ON o.id = i.order_id ORDER BY o.request_id"
+                ).use { c ->
+                    assertEquals(3, c.count)
+                    c.moveToFirst()
+                    assertEquals("cart-1", c.getString(0))
+                    assertEquals("Alpaca", c.getString(2))
+                    assertEquals(2, c.getInt(3))
+                    assertEquals(85, c.getInt(4))
+                }
+                db.query("SELECT name FROM sqlite_master WHERE name IN ('order_id_map','orders_stage','order_items_stage')").use {
+                    assertEquals(0, it.count) // sin tablas temporales
+                }
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
+    fun migratedTablesMatchTheOnesRoomCreatesFromTheEntities() {
+        val legacyName = "order-v3-" + UUID.randomUUID() + ".db"
+        val freshName = "order-fresh-" + UUID.randomUUID() + ".db"
+        val fresh = Room.databaseBuilder(context, AppDatabase::class.java, freshName).build()
+        try {
+            val expected = fresh.openHelper.writableDatabase
+            openLegacyDatabase(legacyName).use { migrated ->
+                migrateOrdersToV4(migrated)
+                for (table in listOf("orders", "order_items")) {
+                    assertEquals("Columnas de $table", describeColumns(expected, table), describeColumns(migrated, table))
+                    assertEquals("Índices de $table", describeIndices(expected, table), describeIndices(migrated, table))
+                    assertEquals("Claves foráneas de $table", describeForeignKeys(expected, table), describeForeignKeys(migrated, table))
+                }
+            }
+        } finally {
+            fresh.close()
+            context.deleteDatabase(freshName)
+            context.deleteDatabase(legacyName)
+        }
+    }
+
+    /** Base mínima con el esquema de pedidos de la versión 3 y datos de ejemplo. */
+    private fun openLegacyDatabase(name: String): SupportSQLiteDatabase {
+        val callback = object : SupportSQLiteOpenHelper.Callback(3) {
+            override fun onCreate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE orders (
+                        id INTEGER NOT NULL PRIMARY KEY, owner_id TEXT NOT NULL, request_id TEXT NOT NULL,
+                        created_epoch_day INTEGER NOT NULL, status TEXT NOT NULL, shipping INTEGER NOT NULL
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE UNIQUE INDEX index_orders_owner_id_request_id ON orders (owner_id, request_id)")
+                db.execSQL("""
+                    CREATE TABLE order_items (
+                        order_id INTEGER NOT NULL, position INTEGER NOT NULL, product_id TEXT NOT NULL,
+                        quantity INTEGER NOT NULL, unit_price INTEGER NOT NULL,
+                        PRIMARY KEY(order_id, position),
+                        FOREIGN KEY(order_id) REFERENCES orders(id) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                """.trimIndent())
+                db.execSQL("INSERT INTO orders VALUES (156154, 'buyer-a', 'sample-proposal:Sheep', 20420, 'InProgress', 0)")
+                db.execSQL("INSERT INTO orders VALUES (156156, 'buyer-a', 'cart-1', 20422, 'Pending', 10)")
+                db.execSQL("INSERT INTO orders VALUES (156155, 'buyer-a', 'cart-2', 20421, 'Delivered', 0)")
+                db.execSQL("INSERT INTO order_items VALUES (156156, 0, 'Alpaca', 2, 85)")
+                db.execSQL("INSERT INTO order_items VALUES (156155, 0, 'Ceramic', 1, 80)")
+                db.execSQL("INSERT INTO order_items VALUES (156154, 0, 'Sheep', 1, 69)")
+            }
+
+            override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+        }
+        val config = SupportSQLiteOpenHelper.Configuration.builder(context).name(name).callback(callback).build()
+        return FrameworkSQLiteOpenHelperFactory().create(config).writableDatabase
+    }
+
+    private fun describeColumns(db: SupportSQLiteDatabase, table: String): List<String> =
+        db.query("PRAGMA table_info($table)").use { c ->
+            buildList {
+                while (c.moveToNext()) {
+                   add("${c.getString(1)}|${c.getString(2).uppercase()}|${c.getInt(3)}|${c.getString(4)}|${c.getInt(5)}")
+                }
+            }.sorted()
+        }
+
+    private fun describeIndices(db: SupportSQLiteDatabase, table: String): List<String> =
+        db.query("PRAGMA index_list($table)").use { c ->
+            val rows = buildList {
+                while (c.moveToNext()) {
+                    if (c.getString(3) == "c") add(c.getString(1) to c.getInt(2)) // solo los creados con CREATE INDEX
+                }
+            }
+            rows.map { (name, unique) ->
+                val columns = db.query("PRAGMA index_info($name)").use { info ->
+                    buildList { while (info.moveToNext()) add(info.getString(2)) }
+                }
+                "$name|unique=$unique|$columns"
+            }.sorted()
+        }
+
+    private fun describeForeignKeys(db: SupportSQLiteDatabase, table: String): List<String> =
+        db.query("PRAGMA foreign_key_list($table)").use { c ->
+            buildList {
+                while (c.moveToNext()) {
+                   add("${c.getString(2)}|${c.getString(3)}|${c.getString(4)}|${c.getString(5)}|${c.getString(6)}")
+                }
+            }.sorted()
+        }
+}

@@ -19,15 +19,12 @@ data class OrderWithItems(
 @Dao
 interface OrderDao {
     @Transaction
-    @Query("SELECT * FROM orders WHERE owner_id = :ownerId ORDER BY id DESC")
+    @Query("SELECT * FROM orders WHERE owner_id = :ownerId ORDER BY created_epoch_day DESC, rowid DESC")
     fun observeByOwner(ownerId: String): Flow<List<OrderWithItems>>
 
     @Transaction
     @Query("SELECT * FROM orders WHERE owner_id = :ownerId AND request_id = :requestId")
     suspend fun findByRequest(ownerId: String, requestId: String): OrderWithItems?
-
-    @Query("SELECT MAX(id) FROM orders")
-    suspend fun lastId(): Int?
 
     @Insert
     suspend fun insertOrder(order: OrderEntity)

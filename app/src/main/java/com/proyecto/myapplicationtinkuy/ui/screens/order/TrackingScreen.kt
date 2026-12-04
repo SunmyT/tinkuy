@@ -56,7 +56,7 @@ internal fun TrackingScreen(
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         Text(
-                            "Pedido #" + order.id,
+                            "Pedido #" + order.code,
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.SemiBold
                         )

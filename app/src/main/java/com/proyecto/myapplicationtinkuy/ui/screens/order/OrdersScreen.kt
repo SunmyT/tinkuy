@@ -175,7 +175,7 @@ private fun OrderCard(order: ShopOrder, onOpen: () -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     Text(
-                        "Pedido #${order.id}",
+                        "Pedido #${order.code}",
                         color = Ink,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold
