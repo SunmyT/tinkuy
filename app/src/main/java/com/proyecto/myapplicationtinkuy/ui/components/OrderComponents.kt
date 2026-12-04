@@ -32,6 +32,7 @@ import com.proyecto.myapplicationtinkuy.soles
 import com.proyecto.myapplicationtinkuy.model.order.OrderStatus
 import com.proyecto.myapplicationtinkuy.model.order.ShopOrderItem
 import com.proyecto.myapplicationtinkuy.ui.order.label
+import com.proyecto.myapplicationtinkuy.ui.order.trackingStages
 import com.proyecto.myapplicationtinkuy.ui.order.quantityLabel
 import com.proyecto.myapplicationtinkuy.ui.theme.AppBackground
 import com.proyecto.myapplicationtinkuy.ui.theme.Ink
@@ -46,14 +47,17 @@ import com.proyecto.myapplicationtinkuy.ui.theme.OrderInProgressText
 @Composable
 internal fun OrderBadge(status: OrderStatus) {
     val (background, foreground) = when (status) {
-        OrderStatus.Pending ->
+        OrderStatus.PENDING ->
             OrderPendingBackground to OrderPendingText
 
-        OrderStatus.InProgress ->
+        OrderStatus.CONFIRMED, OrderStatus.IN_PRODUCTION, OrderStatus.SHIPPED ->
             OrderInProgressBackground to OrderInProgressText
 
-        OrderStatus.Delivered ->
+        OrderStatus.DELIVERED ->
             AppBackground to TinkuyGreen
+
+        OrderStatus.CANCELED ->
+            AppBackground to Muted
     }
 
     Surface(
@@ -89,15 +93,12 @@ internal fun OrderSection(content: @Composable () -> Unit) {
 
 @Composable
 internal fun OrderTimeline(status: OrderStatus) {
-    val stages = listOf(
-        "Pedido recibido",
-        "Preparación del pedido",
-        "Entrega completada"
-    )
+    // Un pedido cancelado no avanza por la línea: no se marca ninguna etapa.
+    val current = status.stage ?: -1
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        stages.forEachIndexed { index, label ->
-            val complete = index <= status.ordinal
+        trackingStages.forEachIndexed { index, label ->
+            val complete = index <= current
 
             Row(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -137,7 +138,7 @@ internal fun OrderTimeline(status: OrderStatus) {
                 Text(
                     label,
                     color = if (complete) TinkuyGreen else Muted,
-                    fontWeight = if (index == status.ordinal) {
+                    fontWeight = if (index == current) {
                         FontWeight.SemiBold
                     } else {
                         FontWeight.Normal

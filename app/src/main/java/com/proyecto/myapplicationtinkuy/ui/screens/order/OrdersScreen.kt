@@ -59,9 +59,7 @@ internal fun OrdersScreen(
     onBack: () -> Unit,
     historyMessage: String? = null
 ) = Page(Screen.Orders, go) {
-    val visibleOrders = orders.filter {
-        filter.status == null || it.status == filter.status
-    }
+    val visibleOrders = orders.filter { filter.matches(it.status) }
 
     Column(Modifier.fillMaxSize()) {
         Header("Mis pedidos", back = onBack)

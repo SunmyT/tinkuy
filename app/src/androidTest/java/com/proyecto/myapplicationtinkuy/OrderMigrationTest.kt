@@ -7,6 +7,7 @@ import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.proyecto.myapplicationtinkuy.data.local.AppDatabase
+import com.proyecto.myapplicationtinkuy.data.local.migration.migrateOrderStatusesToV5
 import com.proyecto.myapplicationtinkuy.data.local.migration.migrateOrdersToV4
 import java.util.UUID
 import org.junit.Assert.assertEquals
@@ -57,6 +58,26 @@ class OrderMigrationTest {
                 }
                 db.query("SELECT name FROM sqlite_master WHERE name IN ('order_id_map','orders_stage','order_items_stage')").use {
                     assertEquals(0, it.count) // sin tablas temporales
+                }
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
+    fun oldStatusNamesBecomeTheTeamContractNames() {
+        val name = "order-v3-" + UUID.randomUUID() + ".db"
+        try {
+            openLegacyDatabase(name).use { db ->
+                migrateOrdersToV4(db)
+                migrateOrderStatusesToV5(db)
+                db.query("SELECT request_id, status FROM orders ORDER BY request_id").use { c ->
+                    val result = buildMap { while (c.moveToNext()) put(c.getString(0), c.getString(1)) }
+                    assertEquals(
+                        mapOf("cart-1" to "PENDING", "cart-2" to "DELIVERED", "sample-proposal:Sheep" to "IN_PRODUCTION"),
+                        result
+                    )
                 }
             }
         } finally {

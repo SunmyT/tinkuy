@@ -85,9 +85,9 @@ class NavigationSmokeTest {
     fun ordersFilterByStatusAndShowTheSelectedOrder() {
         runBlocking {
             // Del más antiguo al más reciente: la lista muestra primero el último insertado.
-            seedOrder("A0156154", OrderStatus.InProgress, Product.Sheep)
-            seedOrder("A0156155", OrderStatus.Delivered, Product.Ceramic)
-            seedOrder("A0156156", OrderStatus.Pending, Product.Alpaca)
+            seedOrder("A0156154", OrderStatus.IN_PRODUCTION, Product.Sheep)
+            seedOrder("A0156155", OrderStatus.DELIVERED, Product.Ceramic)
+            seedOrder("A0156156", OrderStatus.PENDING, Product.Alpaca)
         }
         enterMarketplace()
         compose.onNodeWithContentDescription("Perfil").performClick()
