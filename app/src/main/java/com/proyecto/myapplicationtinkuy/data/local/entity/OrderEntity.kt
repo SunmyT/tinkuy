@@ -18,7 +18,9 @@ data class OrderEntity(
     @ColumnInfo(name = "source_id") val sourceId: String,
     @ColumnInfo(name = "created_epoch_day") val createdEpochDay: Long,
     val status: String,
-    @ColumnInfo(name = "shipping_cents") val shippingCents: Long
+    @ColumnInfo(name = "shipping_cents") val shippingCents: Long,
+    // Estado técnico de sincronización con Firestore; separado del estado comercial (status).
+    @ColumnInfo(name = "sync_status") val syncStatus: String
 )
 
 @Entity(
@@ -38,4 +40,24 @@ data class OrderItemEntity(
     val quantity: Int,
     @ColumnInfo(name = "product_name") val productName: String,
     @ColumnInfo(name = "unit_price_cents") val unitPriceCents: Long
+)
+
+/** Historial de estados: quién cambió el pedido, cuándo y de qué estado a cuál. */
+@Entity(
+    tableName = "order_events",
+    foreignKeys = [ForeignKey(
+        entity = OrderEntity::class,
+        parentColumns = ["id"],
+        childColumns = ["order_id"],
+        onDelete = ForeignKey.CASCADE
+    )],
+    indices = [Index(value = ["order_id"])]
+)
+data class OrderEventEntity(
+    @PrimaryKey val id: String,
+    @ColumnInfo(name = "order_id") val orderId: String,
+    @ColumnInfo(name = "from_status") val fromStatus: String?,
+    @ColumnInfo(name = "to_status") val toStatus: String,
+    @ColumnInfo(name = "actor_id") val actorId: String,
+    @ColumnInfo(name = "created_at") val createdAt: Long
 )

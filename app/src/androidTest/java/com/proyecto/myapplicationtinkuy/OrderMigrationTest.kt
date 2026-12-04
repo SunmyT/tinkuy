@@ -7,6 +7,7 @@ import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.proyecto.myapplicationtinkuy.data.local.AppDatabase
+import com.proyecto.myapplicationtinkuy.data.local.migration.migrateOrderEventsToV8
 import com.proyecto.myapplicationtinkuy.data.local.migration.migrateOrderMoneyToV6
 import com.proyecto.myapplicationtinkuy.data.local.migration.migrateOrderOriginToV7
 import com.proyecto.myapplicationtinkuy.data.local.migration.migrateOrderStatusesToV5
@@ -161,6 +162,47 @@ class OrderMigrationTest {
     }
 
     @Test
+    fun existingOrdersGetAnInitialEventAndPendingCreateSync() {
+        val name = "order-v3-" + UUID.randomUUID() + ".db"
+        try {
+            openLegacyDatabase(name).use { db ->
+                migrateOrdersToV4(db)
+                migrateOrderStatusesToV5(db)
+                migrateOrderMoneyToV6(db)
+                migrateOrderOriginToV7(db)
+                migrateOrderEventsToV8(db)
+
+                db.query("SELECT DISTINCT sync_status FROM orders").use { c ->
+                    assertEquals(1, c.count)
+                    c.moveToFirst()
+                    assertEquals("PENDING_CREATE", c.getString(0))
+                }
+                db.query(
+                    "SELECT e.id, e.from_status, e.to_status, e.actor_id, e.created_at FROM order_events e " +
+                        "JOIN orders o ON o.id = e.order_id WHERE o.source_id = 'cart-2'"
+                ).use { c ->
+                    assertEquals(1, c.count)
+                    c.moveToFirst()
+                    UUID.fromString(c.getString(0))
+                    assertEquals(true, c.isNull(1))
+                    assertEquals("DELIVERED", c.getString(2))
+                    assertEquals("buyer-a", c.getString(3))
+                    assertEquals(20_421L * 86_400_000L, c.getLong(4))
+                }
+                db.query("SELECT COUNT(*) FROM order_events").use { c ->
+                    c.moveToFirst()
+                    assertEquals(3, c.getInt(0)) // un evento por pedido
+                }
+                db.query("SELECT name FROM sqlite_master WHERE name IN ('orders_stage','order_items_stage')").use {
+                    assertEquals(0, it.count)
+                }
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
     fun migratedTablesMatchTheOnesRoomCreatesFromTheEntities() {
         val legacyName = "order-v3-" + UUID.randomUUID() + ".db"
         val freshName = "order-fresh-" + UUID.randomUUID() + ".db"
@@ -172,7 +214,8 @@ class OrderMigrationTest {
                 migrateOrderStatusesToV5(migrated)
                 migrateOrderMoneyToV6(migrated)
                 migrateOrderOriginToV7(migrated)
-                for (table in listOf("orders", "order_items")) {
+                migrateOrderEventsToV8(migrated)
+                for (table in listOf("orders", "order_items", "order_events")) {
                     assertEquals("Columnas de $table", describeColumns(expected, table), describeColumns(migrated, table))
                     assertEquals("Índices de $table", describeIndices(expected, table), describeIndices(migrated, table))
                     assertEquals("Claves foráneas de $table", describeForeignKeys(expected, table), describeForeignKeys(migrated, table))

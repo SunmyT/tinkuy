@@ -249,7 +249,7 @@ class NavigationSmokeTest {
         database.orderDao().insertOrder(
             OrderEntity(
                 id, BUYER.uid, "producer-test", "CART", "test-$code",
-                LocalDate.of(2026, 11, 30).toEpochDay(), status.name, 0L
+                LocalDate.of(2026, 11, 30).toEpochDay(), status.name, 0L, "PENDING_CREATE"
             )
         )
         database.orderDao().insertItems(listOf(OrderItemEntity(id, 0, product.name, 1, product.title, product.unitPrice * 100L)))

@@ -17,11 +17,13 @@ import com.proyecto.myapplicationtinkuy.data.local.entity.CartItemEntity
 import com.proyecto.myapplicationtinkuy.data.local.entity.DismissedProposalEntity
 import com.proyecto.myapplicationtinkuy.data.local.entity.FavoriteEntity
 import com.proyecto.myapplicationtinkuy.data.local.entity.OrderEntity
+import com.proyecto.myapplicationtinkuy.data.local.entity.OrderEventEntity
 import com.proyecto.myapplicationtinkuy.data.local.entity.OrderItemEntity
 import com.proyecto.myapplicationtinkuy.data.local.entity.ProductEntity
 import com.proyecto.myapplicationtinkuy.data.local.entity.QuoteEntity
 import com.proyecto.myapplicationtinkuy.data.local.entity.createQuotesTable
 import com.proyecto.myapplicationtinkuy.data.local.migration.migrateCartToV3
+import com.proyecto.myapplicationtinkuy.data.local.migration.migrateOrderEventsToV8
 import com.proyecto.myapplicationtinkuy.data.local.migration.migrateOrderMoneyToV6
 import com.proyecto.myapplicationtinkuy.data.local.migration.migrateOrderOriginToV7
 import com.proyecto.myapplicationtinkuy.data.local.migration.migrateOrderStatusesToV5
@@ -29,11 +31,11 @@ import com.proyecto.myapplicationtinkuy.data.local.migration.migrateOrdersToV4
 
 @Database(
     entities = [
-        ProductEntity::class, OrderEntity::class, OrderItemEntity::class,
+        ProductEntity::class, OrderEntity::class, OrderItemEntity::class, OrderEventEntity::class,
         CartEntity::class, CartItemEntity::class, QuoteEntity::class,
         BuyerProfileEntity::class, FavoriteEntity::class, DismissedProposalEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -105,13 +107,19 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                migrateOrderEventsToV8(db)
+            }
+        }
+
         fun get(context: Context): AppDatabase =
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
                     context.applicationContext,
                     AppDatabase::class.java,
                     "tinkuy.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8).build().also { instance = it }
             }
     }
 }
