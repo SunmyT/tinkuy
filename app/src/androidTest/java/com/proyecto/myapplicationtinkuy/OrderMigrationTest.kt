@@ -8,6 +8,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.proyecto.myapplicationtinkuy.data.local.AppDatabase
 import com.proyecto.myapplicationtinkuy.data.local.migration.migrateOrderMoneyToV6
+import com.proyecto.myapplicationtinkuy.data.local.migration.migrateOrderOriginToV7
 import com.proyecto.myapplicationtinkuy.data.local.migration.migrateOrderStatusesToV5
 import com.proyecto.myapplicationtinkuy.data.local.migration.migrateOrdersToV4
 import java.util.UUID
@@ -128,6 +129,38 @@ class OrderMigrationTest {
     }
 
     @Test
+    fun ordersGetBuyerProducerAndSourceFromTheOldColumns() {
+        val name = "order-v3-" + UUID.randomUUID() + ".db"
+        try {
+            openLegacyDatabase(name).use { db ->
+                migrateOrdersToV4(db)
+                migrateOrderStatusesToV5(db)
+                migrateOrderMoneyToV6(db)
+                migrateOrderOriginToV7(db)
+
+                db.query("SELECT source_id, buyer_id, producer_id, source_type FROM orders ORDER BY rowid").use { c ->
+                    val rows = buildList { while (c.moveToNext()) add(listOf(c.getString(0), c.getString(1), c.getString(2), c.getString(3))) }
+                    assertEquals(
+                        listOf(
+                            listOf("sample-proposal:Sheep", "buyer-a", "unassigned", "PROPOSAL"),
+                            listOf("cart-2", "buyer-a", "unassigned", "CART"),
+                            listOf("cart-1", "buyer-a", "unassigned", "CART")
+                        ),
+                        rows
+                    )
+                }
+                // Las líneas siguen ligadas a su pedido.
+                db.query("SELECT COUNT(*) FROM order_items i JOIN orders o ON o.id = i.order_id").use { c ->
+                    c.moveToFirst()
+                    assertEquals(3, c.getInt(0))
+                }
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
     fun migratedTablesMatchTheOnesRoomCreatesFromTheEntities() {
         val legacyName = "order-v3-" + UUID.randomUUID() + ".db"
         val freshName = "order-fresh-" + UUID.randomUUID() + ".db"
@@ -138,6 +171,7 @@ class OrderMigrationTest {
                 migrateOrdersToV4(migrated)
                 migrateOrderStatusesToV5(migrated)
                 migrateOrderMoneyToV6(migrated)
+                migrateOrderOriginToV7(migrated)
                 for (table in listOf("orders", "order_items")) {
                     assertEquals("Columnas de $table", describeColumns(expected, table), describeColumns(migrated, table))
                     assertEquals("Índices de $table", describeIndices(expected, table), describeIndices(migrated, table))

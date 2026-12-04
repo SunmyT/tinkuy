@@ -19,12 +19,12 @@ data class OrderWithItems(
 @Dao
 interface OrderDao {
     @Transaction
-    @Query("SELECT * FROM orders WHERE owner_id = :ownerId ORDER BY created_epoch_day DESC, rowid DESC")
-    fun observeByOwner(ownerId: String): Flow<List<OrderWithItems>>
+    @Query("SELECT * FROM orders WHERE buyer_id = :buyerId ORDER BY created_epoch_day DESC, rowid DESC")
+    fun observeByBuyer(buyerId: String): Flow<List<OrderWithItems>>
 
     @Transaction
-    @Query("SELECT * FROM orders WHERE owner_id = :ownerId AND request_id = :requestId")
-    suspend fun findByRequest(ownerId: String, requestId: String): OrderWithItems?
+    @Query("SELECT * FROM orders WHERE buyer_id = :buyerId AND source_type = :sourceType AND source_id = :sourceId")
+    suspend fun findBySource(buyerId: String, sourceType: String, sourceId: String): OrderWithItems?
 
     @Insert
     suspend fun insertOrder(order: OrderEntity)

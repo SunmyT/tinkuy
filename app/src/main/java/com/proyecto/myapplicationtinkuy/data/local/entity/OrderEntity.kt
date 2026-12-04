@@ -8,12 +8,14 @@ import androidx.room.PrimaryKey
 
 @Entity(
     tableName = "orders",
-    indices = [Index(value = ["owner_id", "request_id"], unique = true)]
+    indices = [Index(value = ["buyer_id", "source_type", "source_id"], unique = true)]
 )
 data class OrderEntity(
     @PrimaryKey val id: String,
-    @ColumnInfo(name = "owner_id") val ownerId: String,
-    @ColumnInfo(name = "request_id") val requestId: String,
+    @ColumnInfo(name = "buyer_id") val buyerId: String,
+    @ColumnInfo(name = "producer_id") val producerId: String,
+    @ColumnInfo(name = "source_type") val sourceType: String,
+    @ColumnInfo(name = "source_id") val sourceId: String,
     @ColumnInfo(name = "created_epoch_day") val createdEpochDay: Long,
     val status: String,
     @ColumnInfo(name = "shipping_cents") val shippingCents: Long

@@ -6,6 +6,7 @@ import com.proyecto.myapplicationtinkuy.data.local.AppDatabase
 import com.proyecto.myapplicationtinkuy.data.local.dao.OrderWithItems
 import com.proyecto.myapplicationtinkuy.data.local.entity.OrderEntity
 import com.proyecto.myapplicationtinkuy.data.local.entity.OrderItemEntity
+import com.proyecto.myapplicationtinkuy.model.order.OrderSourceType
 import com.proyecto.myapplicationtinkuy.model.order.OrderStatus
 import com.proyecto.myapplicationtinkuy.model.order.ShopOrder
 import com.proyecto.myapplicationtinkuy.model.order.ShopOrderItem
@@ -21,28 +22,41 @@ internal class RoomOrderRepository(
 ) : OrderRepository {
     private val dao = database.orderDao()
 
-    override fun observeByOwner(ownerId: String) = dao.observeByOwner(ownerId).map { orders ->
+    override fun observeByOwner(ownerId: String) = dao.observeByBuyer(ownerId).map { orders ->
         orders.map { it.toModel() }
     }
 
     internal suspend fun findByRequest(ownerId: String, requestId: String): ShopOrder? =
-        dao.findByRequest(ownerId, requestId)?.toModel()
+        findBySource(ownerId, sourceTypeOf(requestId), requestId)
+
+    private suspend fun findBySource(buyerId: String, type: OrderSourceType, sourceId: String): ShopOrder? =
+        dao.findBySource(buyerId, type.name, sourceId)?.toModel()
 
     override suspend fun createPending(
         ownerId: String,
         requestId: String,
         items: List<ShopOrderItem>
+    ): ShopOrder = create(ownerId, UNASSIGNED_PRODUCER, sourceTypeOf(requestId), requestId, items)
+
+    override suspend fun create(
+        buyerId: String,
+        producerId: String,
+        sourceType: OrderSourceType,
+        sourceId: String,
+        items: List<ShopOrderItem>
     ): ShopOrder {
-        require(ownerId.isNotBlank() && requestId.isNotBlank())
+        require(buyerId.isNotBlank() && producerId.isNotBlank() && sourceId.isNotBlank())
         require(items.isNotEmpty() && items.all { it.quantity > 0 && it.unitPrice >= 0 })
 
         return database.withTransaction {
-            findByRequest(ownerId, requestId)?.let { return@withTransaction it }
+            findBySource(buyerId, sourceType, sourceId)?.let { return@withTransaction it }
 
             val order = OrderEntity(
                 id = newId(),
-                ownerId = ownerId,
-                requestId = requestId,
+                buyerId = buyerId,
+                producerId = producerId,
+                sourceType = sourceType.name,
+                sourceId = sourceId,
                 createdEpochDay = LocalDate.now().toEpochDay(),
                 status = OrderStatus.PENDING.name,
                 shippingCents = 0L
@@ -76,6 +90,18 @@ internal class RoomOrderRepository(
             )
         },
         shipping = centsToSoles(order.shippingCents),
-        requestId = order.requestId
+        buyerId = order.buyerId,
+        producerId = order.producerId,
+        sourceType = OrderSourceType.valueOf(order.sourceType),
+        sourceId = order.sourceId
     )
+
+    private companion object {
+        /** El catálogo de ejemplo aún no tiene ID de productor; se asigna cuando Ana migre productos. */
+        const val UNASSIGNED_PRODUCER = "unassigned"
+        const val PROPOSAL_PREFIX = "sample-proposal:"
+
+        fun sourceTypeOf(requestId: String) =
+            if (requestId.startsWith(PROPOSAL_PREFIX)) OrderSourceType.PROPOSAL else OrderSourceType.CART
+    }
 }

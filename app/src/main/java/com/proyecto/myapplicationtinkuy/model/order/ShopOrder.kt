@@ -43,14 +43,23 @@ internal data class ShopOrderItem(
     val subtotal: Int get() = quantity * unitPrice
 }
 
+/** De dónde nace el pedido: confirmación del carrito o propuesta aceptada. */
+internal enum class OrderSourceType { CART, PROPOSAL }
+
 internal data class ShopOrder(
     val id: String,
     val date: LocalDate,
     val status: OrderStatus,
     val items: List<ShopOrderItem>,
     val shipping: Int = 0,
-    val requestId: String? = null
+    val buyerId: String = "",
+    val producerId: String = "",
+    val sourceType: OrderSourceType = OrderSourceType.CART,
+    val sourceId: String = ""
 ) {
+    /** Compatibilidad con el código que identificaba el origen como `requestId`. */
+    val requestId: String? get() = sourceId.takeIf { it.isNotEmpty() }
+
     val subtotal: Int get() = items.sumOf { it.subtotal }
     val total: Int get() = subtotal + shipping
     val units: Int get() = items.sumOf { it.quantity }
