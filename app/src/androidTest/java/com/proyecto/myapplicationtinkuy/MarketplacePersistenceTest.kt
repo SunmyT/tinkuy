@@ -18,6 +18,7 @@ import com.proyecto.myapplicationtinkuy.data.auth.AuthRepository
 import com.proyecto.myapplicationtinkuy.data.auth.AuthUser
 import com.proyecto.myapplicationtinkuy.data.local.AppDatabase
 import com.proyecto.myapplicationtinkuy.ui.auth.AuthViewModel
+import com.proyecto.myapplicationtinkuy.ui.order.code
 import com.proyecto.myapplicationtinkuy.ui.theme.MyApplicationTinkuyTheme
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -75,7 +76,7 @@ class MarketplacePersistenceTest {
         waitFor(hasText("Pedido registrado"))
         compose.onNodeWithText("Ver mis pedidos").performClick()
         val savedOrder = runBlocking { repositories.orders.observeByOwner(OWNER).first().single() }
-        waitFor(hasText("Pedido #" + savedOrder.id))
+        waitFor(hasText("Pedido #" + savedOrder.code))
 
         runBlocking {
             assertEquals(setOf(Product.Coffee.name), repositories.buyer.observeFavoriteIds(OWNER).first())

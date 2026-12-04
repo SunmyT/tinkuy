@@ -11,7 +11,7 @@ import androidx.room.PrimaryKey
     indices = [Index(value = ["owner_id", "request_id"], unique = true)]
 )
 data class OrderEntity(
-    @PrimaryKey val id: Int,
+    @PrimaryKey val id: String,
     @ColumnInfo(name = "owner_id") val ownerId: String,
     @ColumnInfo(name = "request_id") val requestId: String,
     @ColumnInfo(name = "created_epoch_day") val createdEpochDay: Long,
@@ -30,7 +30,7 @@ data class OrderEntity(
     )]
 )
 data class OrderItemEntity(
-    @ColumnInfo(name = "order_id") val orderId: Int,
+    @ColumnInfo(name = "order_id") val orderId: String,
     val position: Int,
     @ColumnInfo(name = "product_id") val productId: String,
     val quantity: Int,

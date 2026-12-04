@@ -84,33 +84,34 @@ class NavigationSmokeTest {
     @Test
     fun ordersFilterByStatusAndShowTheSelectedOrder() {
         runBlocking {
-            seedOrder(156156, OrderStatus.Pending, Product.Alpaca)
-            seedOrder(156155, OrderStatus.Delivered, Product.Ceramic)
-            seedOrder(156154, OrderStatus.InProgress, Product.Sheep)
+            // Del más antiguo al más reciente: la lista muestra primero el último insertado.
+            seedOrder("A0156154", OrderStatus.InProgress, Product.Sheep)
+            seedOrder("A0156155", OrderStatus.Delivered, Product.Ceramic)
+            seedOrder("A0156156", OrderStatus.Pending, Product.Alpaca)
         }
         enterMarketplace()
         compose.onNodeWithContentDescription("Perfil").performClick()
         compose.onNodeWithText("Mis pedidos").performScrollTo().performClick()
-        waitForText("Pedido #156156")
+        waitForText("Pedido #A0156156")
 
         compose.onNodeWithText("Pendientes").performClick().assertIsSelected()
-        compose.onNodeWithText("Pedido #156156").assertIsDisplayed()
-        compose.onNodeWithText("Pedido #156155").assertDoesNotExist()
+        compose.onNodeWithText("Pedido #A0156156").assertIsDisplayed()
+        compose.onNodeWithText("Pedido #A0156155").assertDoesNotExist()
 
         compose.onNodeWithText("Entregados").performClick().assertIsSelected()
-        compose.onNodeWithText("Pedido #156155").assertIsDisplayed()
-        compose.onNodeWithText("Pedido #156156").assertDoesNotExist()
+        compose.onNodeWithText("Pedido #A0156155").assertIsDisplayed()
+        compose.onNodeWithText("Pedido #A0156156").assertDoesNotExist()
 
         compose.onNodeWithText("En curso").performClick().assertIsSelected()
-        compose.onNodeWithText("Pedido #156154").performClick()
+        compose.onNodeWithText("Pedido #A0156154").performClick()
         compose.onNodeWithText("Seguimiento").assertIsDisplayed()
         compose.onNodeWithText("Tejido de Oveja").assertExists()
 
         pressBack()
         compose.onNodeWithText("En curso").assertIsSelected()
         compose.onNodeWithText("Todos").performClick().assertIsSelected()
-        compose.onNodeWithText("Pedido #156156").assertExists()
-        compose.onNodeWithText("Pedido #156155").assertExists()
+        compose.onNodeWithText("Pedido #A0156156").assertExists()
+        compose.onNodeWithText("Pedido #A0156155").assertExists()
     }
 
     @Test
@@ -242,9 +243,11 @@ class NavigationSmokeTest {
         compose.onNode(hasText(label) and hasSetTextAction()).performTextInput(value)
     }
 
-    private suspend fun seedOrder(id: Int, status: OrderStatus, product: Product) {
+    /** El código visible del pedido es id.take(8).uppercase(); el resto del UUID de prueba es relleno. */
+    private suspend fun seedOrder(code: String, status: OrderStatus, product: Product) {
+        val id = code.lowercase() + "-0000-4000-8000-000000000000"
         database.orderDao().insertOrder(
-            OrderEntity(id, BUYER.uid, "test-$id", LocalDate.of(2026, 11, 30).toEpochDay(), status.name, 0)
+            OrderEntity(id, BUYER.uid, "test-$code", LocalDate.of(2026, 11, 30).toEpochDay(), status.name, 0)
         )
         database.orderDao().insertItems(listOf(OrderItemEntity(id, 0, product.name, 1, product.unitPrice)))
     }

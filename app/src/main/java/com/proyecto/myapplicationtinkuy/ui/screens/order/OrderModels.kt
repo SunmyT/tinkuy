@@ -1,6 +1,7 @@
 package com.proyecto.myapplicationtinkuy.ui.order
 
 import com.proyecto.myapplicationtinkuy.model.order.OrderStatus
+import com.proyecto.myapplicationtinkuy.model.order.ShopOrder
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -22,6 +23,10 @@ internal val OrderStatus.detail: String
         OrderStatus.InProgress -> "El productor está preparando tu pedido."
         OrderStatus.Delivered -> "Tu pedido ya fue entregado."
     }
+
+/** Código corto para mostrar al usuario; el ID completo es un UUID demasiado largo para la pantalla. */
+internal val ShopOrder.code: String
+    get() = id.take(8).uppercase()
 
 internal enum class OrderFilter(val label: String, val status: OrderStatus?) {
     All("Todos", null),

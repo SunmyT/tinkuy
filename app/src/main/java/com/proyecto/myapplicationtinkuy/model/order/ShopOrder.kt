@@ -17,7 +17,7 @@ internal data class ShopOrderItem(
 }
 
 internal data class ShopOrder(
-    val id: Int,
+    val id: String,
     val date: LocalDate,
     val status: OrderStatus,
     val items: List<ShopOrderItem>,

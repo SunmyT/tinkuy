@@ -1,10 +1,8 @@
 package com.proyecto.myapplicationtinkuy
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,7 +35,7 @@ internal class TinkuyController(
     catalogQueryState: MutableState<String>,
     productState: MutableState<Product>,
     orderFilterState: MutableState<OrderFilter>,
-    selectedOrderState: MutableIntState,
+    selectedOrderState: MutableState<String>,
     private val repositories: MarketplaceRepositories,
     private val scope: CoroutineScope,
     private val currentOwner: () -> String?
@@ -238,7 +236,7 @@ internal class TinkuyController(
         jobs.clear()
         writes.clear()
         lastSavedOrder = null
-        selectedOrderId = 0
+        selectedOrderId = ""
         orderFilter = OrderFilter.All
     }
 }
@@ -260,7 +258,7 @@ internal fun rememberTinkuyController(ownerId: String?, repositories: Marketplac
     val catalogQuery = rememberSaveable { mutableStateOf("") }
     val product = rememberSaveable { mutableStateOf(Product.Alpaca) }
     val orderFilter = rememberSaveable { mutableStateOf(OrderFilter.All) }
-    val selectedOrder = rememberSaveable { mutableIntStateOf(0) }
+    val selectedOrder = rememberSaveable { mutableStateOf("") }
     return remember(repositories, scope) {
         TinkuyController(
             history, homeCategory, catalogCategory, homeQuery, catalogQuery, product,

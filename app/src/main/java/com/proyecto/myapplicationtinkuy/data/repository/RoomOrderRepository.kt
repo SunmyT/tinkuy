@@ -10,9 +10,13 @@ import com.proyecto.myapplicationtinkuy.model.order.OrderStatus
 import com.proyecto.myapplicationtinkuy.model.order.ShopOrder
 import com.proyecto.myapplicationtinkuy.model.order.ShopOrderItem
 import java.time.LocalDate
+import java.util.UUID
 import kotlinx.coroutines.flow.map
 
-internal class RoomOrderRepository(private val database: AppDatabase) : OrderRepository {
+internal class RoomOrderRepository(
+    private val database: AppDatabase,
+    private val newId: () -> String = { UUID.randomUUID().toString() }
+) : OrderRepository {
     private val dao = database.orderDao()
 
     override fun observeByOwner(ownerId: String) = dao.observeByOwner(ownerId).map { orders ->
@@ -34,7 +38,7 @@ internal class RoomOrderRepository(private val database: AppDatabase) : OrderRep
             findByRequest(ownerId, requestId)?.let { return@withTransaction it }
 
             val order = OrderEntity(
-                id = (dao.lastId() ?: LAST_DEMO_ORDER_ID) + 1,
+                id = newId(),
                 ownerId = ownerId,
                 requestId = requestId,
                 createdEpochDay = LocalDate.now().toEpochDay(),
@@ -60,8 +64,4 @@ internal class RoomOrderRepository(private val database: AppDatabase) : OrderRep
         shipping = order.shipping,
         requestId = order.requestId
     )
-
-    private companion object {
-        const val LAST_DEMO_ORDER_ID = 156156
-    }
 }
