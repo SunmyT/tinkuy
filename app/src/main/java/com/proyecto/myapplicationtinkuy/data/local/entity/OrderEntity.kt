@@ -16,7 +16,7 @@ data class OrderEntity(
     @ColumnInfo(name = "request_id") val requestId: String,
     @ColumnInfo(name = "created_epoch_day") val createdEpochDay: Long,
     val status: String,
-    val shipping: Int
+    @ColumnInfo(name = "shipping_cents") val shippingCents: Long
 )
 
 @Entity(
@@ -34,5 +34,6 @@ data class OrderItemEntity(
     val position: Int,
     @ColumnInfo(name = "product_id") val productId: String,
     val quantity: Int,
-    @ColumnInfo(name = "unit_price") val unitPrice: Int
+    @ColumnInfo(name = "product_name") val productName: String,
+    @ColumnInfo(name = "unit_price_cents") val unitPriceCents: Long
 )

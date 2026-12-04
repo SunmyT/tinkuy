@@ -9,6 +9,8 @@ import com.proyecto.myapplicationtinkuy.data.local.entity.OrderItemEntity
 import com.proyecto.myapplicationtinkuy.model.order.OrderStatus
 import com.proyecto.myapplicationtinkuy.model.order.ShopOrder
 import com.proyecto.myapplicationtinkuy.model.order.ShopOrderItem
+import com.proyecto.myapplicationtinkuy.model.order.centsToSoles
+import com.proyecto.myapplicationtinkuy.model.order.solesToCents
 import java.time.LocalDate
 import java.util.UUID
 import kotlinx.coroutines.flow.map
@@ -43,10 +45,17 @@ internal class RoomOrderRepository(
                 requestId = requestId,
                 createdEpochDay = LocalDate.now().toEpochDay(),
                 status = OrderStatus.PENDING.name,
-                shipping = 0
+                shippingCents = 0L
             )
             val lines = items.mapIndexed { index, item ->
-                OrderItemEntity(order.id, index, item.product.name, item.quantity, item.unitPrice)
+                OrderItemEntity(
+                    orderId = order.id,
+                    position = index,
+                    productId = item.product.name,
+                    quantity = item.quantity,
+                    productName = item.productName,
+                    unitPriceCents = solesToCents(item.unitPrice)
+                )
             }
             dao.insertOrder(order)
             dao.insertItems(lines)
@@ -59,9 +68,14 @@ internal class RoomOrderRepository(
         date = LocalDate.ofEpochDay(order.createdEpochDay),
         status = OrderStatus.valueOf(order.status),
         items = items.sortedBy { it.position }.map {
-            ShopOrderItem(Product.valueOf(it.productId), it.quantity, it.unitPrice)
+            ShopOrderItem(
+                Product.valueOf(it.productId),
+                it.quantity,
+                centsToSoles(it.unitPriceCents),
+                it.productName
+            )
         },
-        shipping = order.shipping,
+        shipping = centsToSoles(order.shippingCents),
         requestId = order.requestId
     )
 }

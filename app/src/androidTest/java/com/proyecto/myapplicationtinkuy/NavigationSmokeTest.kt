@@ -247,9 +247,9 @@ class NavigationSmokeTest {
     private suspend fun seedOrder(code: String, status: OrderStatus, product: Product) {
         val id = code.lowercase() + "-0000-4000-8000-000000000000"
         database.orderDao().insertOrder(
-            OrderEntity(id, BUYER.uid, "test-$code", LocalDate.of(2026, 11, 30).toEpochDay(), status.name, 0)
+            OrderEntity(id, BUYER.uid, "test-$code", LocalDate.of(2026, 11, 30).toEpochDay(), status.name, 0L)
         )
-        database.orderDao().insertItems(listOf(OrderItemEntity(id, 0, product.name, 1, product.unitPrice)))
+        database.orderDao().insertItems(listOf(OrderItemEntity(id, 0, product.name, 1, product.title, product.unitPrice * 100L)))
     }
 
     private fun openSettings() {

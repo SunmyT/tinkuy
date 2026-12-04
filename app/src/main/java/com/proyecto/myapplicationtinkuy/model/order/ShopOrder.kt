@@ -29,10 +29,16 @@ internal enum class OrderStatus {
     val stage: Int? get() = if (this == CANCELED) null else ordinal
 }
 
+/**
+ * Línea del pedido. [productName] y [unitPrice] son una COPIA histórica tomada al comprar:
+ * no se recalculan con el catálogo actual. [unitPrice] se expone en soles enteros porque la UI
+ * actual trabaja así; en Room se guarda en céntimos (ver OrderMoney.kt).
+ */
 internal data class ShopOrderItem(
     val product: Product,
     val quantity: Int,
-    val unitPrice: Int = product.unitPrice
+    val unitPrice: Int = product.unitPrice,
+    val productName: String = product.title
 ) : Serializable {
     val subtotal: Int get() = quantity * unitPrice
 }
