@@ -42,7 +42,7 @@ internal class RoomOrderRepository(
                 ownerId = ownerId,
                 requestId = requestId,
                 createdEpochDay = LocalDate.now().toEpochDay(),
-                status = OrderStatus.Pending.name,
+                status = OrderStatus.PENDING.name,
                 shipping = 0
             )
             val lines = items.mapIndexed { index, item ->

@@ -4,8 +4,29 @@ import com.proyecto.myapplicationtinkuy.Product
 import java.io.Serializable
 import java.time.LocalDate
 
+/**
+ * Estado COMERCIAL del pedido (contrato común del equipo). La UI muestra etiquetas en español
+ * (ver OrderModels.kt). Los nombres se guardan tal cual en Room.
+ */
 internal enum class OrderStatus {
-    Pending, InProgress, Delivered
+    PENDING, CONFIRMED, IN_PRODUCTION, SHIPPED, DELIVERED, CANCELED;
+
+    /** Transiciones permitidas desde este estado. */
+    val allowedNext: Set<OrderStatus>
+        get() = when (this) {
+            PENDING -> setOf(CONFIRMED, CANCELED)
+            CONFIRMED -> setOf(IN_PRODUCTION, CANCELED)
+            IN_PRODUCTION -> setOf(SHIPPED)
+            SHIPPED -> setOf(DELIVERED)
+            DELIVERED, CANCELED -> emptySet()
+        }
+
+    fun canTransitionTo(next: OrderStatus): Boolean = next in allowedNext
+
+    val isFinal: Boolean get() = allowedNext.isEmpty()
+
+    /** Posición en la línea de seguimiento (0..4). Un pedido cancelado no avanza: null. */
+    val stage: Int? get() = if (this == CANCELED) null else ordinal
 }
 
 internal data class ShopOrderItem(
