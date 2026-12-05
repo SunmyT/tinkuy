@@ -1,6 +1,6 @@
 package com.proyecto.myapplicationtinkuy
 
-import com.proyecto.myapplicationtinkuy.data.local.entity.ProductEntity
+import com.proyecto.myapplicationtinkuy.model.catalog.CatalogProduct
 import com.proyecto.myapplicationtinkuy.data.mapper.categoryId
 import java.text.Normalizer
 import java.util.Locale
@@ -55,17 +55,17 @@ internal fun soles(amount: Int): String = "S/ $amount.00"
 
 //  --- Puente Room -> enum (temporal mientras migramos las pantallas) ---
 
-internal fun ProductEntity.toProduct(): Product? =
+internal fun CatalogProduct.toProduct(): Product? =
     Product.entries.firstOrNull { it.name == id }
 
-private fun ProductEntity.searchText(): String =
+private fun CatalogProduct.searchText(): String =
     listOf(
         name, producer, region,
         Category.entries.firstOrNull { it != Category.All && it.categoryId() == categoryId }?.label.orEmpty(),
         description
     ).joinToString(" ").searchable()
 
-internal fun Category.filter(items: List<ProductEntity>, query: String): List<ProductEntity> {
+internal fun Category.filter(items: List<CatalogProduct>, query: String): List<CatalogProduct> {
     val terms = query.trim().searchable().split(whitespace).filter(String::isNotEmpty)
     return items.filter { item ->
         (this == Category.All || item.categoryId == this.categoryId()) &&
