@@ -23,6 +23,7 @@ import com.proyecto.myapplicationtinkuy.ui.components.Header
 import com.proyecto.myapplicationtinkuy.ui.components.Page
 import com.proyecto.myapplicationtinkuy.ui.order.OrdersScreen
 import com.proyecto.myapplicationtinkuy.ui.order.TrackingScreen
+import com.proyecto.myapplicationtinkuy.model.catalog.visibleFavorites
 import com.proyecto.myapplicationtinkuy.ui.products.ProductUiState
 import com.proyecto.myapplicationtinkuy.ui.products.ProductViewModel
 import com.proyecto.myapplicationtinkuy.ui.screens.AccountScreen
@@ -85,6 +86,7 @@ internal fun TinkuyApp(repositories: MarketplaceRepositories, authVm: AuthViewMo
     val orders = controller.orders(history.value.orEmpty())
     val buyer = profile.value ?: BuyerProfile(currentUser?.name.orEmpty())
     val favoriteIds = favorites.value.orEmpty()
+    val visibleFavorites = catalogProducts.visibleFavorites(favoriteIds)
     val isFavorite = product.name in favoriteIds
     val savingCart = controller.busy(MarketplaceWrite.Cart) || controller.busy(MarketplaceWrite.Order)
     LaunchedEffect(screen) { authVm.clearMessages() }
@@ -217,10 +219,10 @@ internal fun TinkuyApp(repositories: MarketplaceRepositories, authVm: AuthViewMo
             cart.value?.items?.sumOf { it.quantity },
             history.value?.size,
             quotes.value?.size,
-            favorites.value?.size
+            if (favorites.value == null || catalogState !is ProductUiState.Content) null else visibleFavorites.size
         )
         Screen.Favorites -> FavoritesScreen(
-            go, catalogProducts.filter { it.id in favoriteIds }.mapNotNull { it.toProduct() },
+            go, visibleFavorites.mapNotNull { it.toProduct() },
             openProduct, favorites.message
         )
         Screen.About -> About(go)
