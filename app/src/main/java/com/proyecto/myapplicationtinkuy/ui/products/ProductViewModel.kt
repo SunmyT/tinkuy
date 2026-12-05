@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.proyecto.myapplicationtinkuy.data.mapper.toCatalogProduct
 import com.proyecto.myapplicationtinkuy.data.repository.ProductRepository
+import com.proyecto.myapplicationtinkuy.model.catalog.ProductDraft
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 /**
  * Lógica de las pantallas de catálogo. Las pantallas observan [uiState] y piden [retry];
@@ -34,6 +36,38 @@ class ProductViewModel(private val repository: ProductRepository) : ViewModel() 
         attempt.value += 1
     }
 
+    private val _actionError = MutableStateFlow<String?>(null)
+
+    /** Error de la última acción de crear, editar o desactivar; null si salió bien. */
+    val actionError: StateFlow<String?> = _actionError
+
+    fun clearActionError() {
+        _actionError.value = null
+    }
+
+    /** Crea un producto, o lo edita si se pasa [id]. [onSaved] recibe el id guardado. */
+    fun save(draft: ProductDraft, id: String? = null, onSaved: (String) -> Unit = {}) = run {
+        val saved = if (id == null) repository.create(draft) else id.also { repository.update(it, draft) }
+        onSaved(saved)
+    }
+
+    fun deactivate(id: String) = run { repository.deactivate(id) }
+
+    private fun run(block: suspend () -> Unit) {
+        _actionError.value = null
+        viewModelScope.launch {
+            try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IllegalArgumentException) {
+                _actionError.value = e.message
+            } catch (e: Exception) {
+                _actionError.value = ACTION_ERROR
+            }
+        }
+    }
+
     private fun load(): Flow<ProductUiState> = flow {
         emit(ProductUiState.Loading)
         try {
@@ -45,7 +79,7 @@ class ProductViewModel(private val repository: ProductRepository) : ViewModel() 
             return@flow
         }
         emitAll(
-            repository.observeAll()
+            repository.observeActive()
                 .map<_, ProductUiState> { items ->
                     if (items.isEmpty()) ProductUiState.Empty
                     else ProductUiState.Content(items.map { it.toCatalogProduct() })
@@ -55,6 +89,7 @@ class ProductViewModel(private val repository: ProductRepository) : ViewModel() 
     }
 
     private companion object {
+        const val ACTION_ERROR = "No pudimos guardar el cambio. Inténtalo de nuevo."
         const val LOAD_ERROR = "No pudimos cargar el catálogo. Inténtalo de nuevo."
     }
 }

@@ -11,6 +11,7 @@ import com.proyecto.myapplicationtinkuy.data.mapper.toCatalogCategory
 import com.proyecto.myapplicationtinkuy.data.repository.ProductRepository
 import com.proyecto.myapplicationtinkuy.data.repository.ProductRepositoryImpl
 import com.proyecto.myapplicationtinkuy.model.catalog.CatalogCategory
+import com.proyecto.myapplicationtinkuy.model.catalog.ProductDraft
 import com.proyecto.myapplicationtinkuy.ui.products.ProductUiState
 import com.proyecto.myapplicationtinkuy.ui.products.ProductViewModel
 import kotlinx.coroutines.flow.Flow
@@ -72,10 +73,14 @@ class ProductViewModelTest {
         private val items: List<ProductEntity> = seedProducts()
     ) : ProductRepository {
         override fun observeAll(): Flow<List<ProductEntity>> = flowOf(items)
+        override fun observeActive(): Flow<List<ProductEntity>> = flowOf(items.filter { it.isActive })
         override fun observeCategories(): Flow<List<CatalogCategory>> = flowOf(emptyList())
         override suspend fun getById(id: String): ProductEntity? = items.firstOrNull { it.id == id }
         override suspend fun seedIfEmpty() {
             if (seedFails) error("fallo simulado")
         }
+        override suspend fun create(draft: ProductDraft): String = error("no se usa")
+        override suspend fun update(id: String, draft: ProductDraft) = error("no se usa")
+        override suspend fun deactivate(id: String) = error("no se usa")
     }
 }
