@@ -166,7 +166,7 @@ class NavigationSmokeTest {
         compose.onAllNodesWithText("Tejido de Alpaca")[0].performClick()
         compose.onNodeWithText("Disponible: 20 unidades").performScrollTo().assertIsDisplayed()
 
-        compose.onNodeWithText("Cotizar").performScrollTo().performClick()
+        compose.onNodeWithText("Cotizar").performClick() // barra fija: no está dentro del scroll
         compose.onNodeWithText("Solicitar cotización").assertIsDisplayed()
         compose.onNodeWithText("Guardar solicitud").performScrollTo().performClick()
         waitForText("Solicitud guardada")
