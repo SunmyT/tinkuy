@@ -188,7 +188,7 @@ class RoomOrderRepositoryTest {
                 oldDatabase.version = 1
             }
             withDatabase(name) { database ->
-                assertEquals("Tejido", database.productDao().getById("Alpaca")?.title)
+                assertEquals("Tejido", database.productDao().getById("Alpaca")?.name)
                 val orders = RoomOrderRepository(database)
                 orders.createPending("buyer-a", "migrated", listOf(ShopOrderItem(Product.Alpaca, 1)))
                 assertEquals(85, orders.observeByOwner("buyer-a").first().single().total)
@@ -202,7 +202,7 @@ class RoomOrderRepositoryTest {
 
     private suspend fun <T> withDatabase(name: String, test: suspend (AppDatabase) -> T): T {
         val database = Room.databaseBuilder(context, AppDatabase::class.java, name)
-            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8)
+            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10)
             .build()
         return try {
             test(database)

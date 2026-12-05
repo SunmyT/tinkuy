@@ -39,7 +39,8 @@ import com.proyecto.myapplicationtinkuy.ui.components.Thumb
 import com.proyecto.myapplicationtinkuy.ui.theme.Ink
 import com.proyecto.myapplicationtinkuy.ui.theme.Line
 import com.proyecto.myapplicationtinkuy.ui.theme.Muted
-import com.proyecto.myapplicationtinkuy.data.local.entity.ProductEntity
+import com.proyecto.myapplicationtinkuy.ui.components.CatalogStateHost
+import com.proyecto.myapplicationtinkuy.ui.products.ProductUiState
 import com.proyecto.myapplicationtinkuy.filter
 import com.proyecto.myapplicationtinkuy.toProduct
 @Composable
@@ -50,12 +51,10 @@ internal fun CatalogScreen(
     query: String,
     onQueryChange: (String) -> Unit,
     openProduct: (Product) -> Unit,
-    items: List<ProductEntity>
+    state: ProductUiState,
+    onRetry: () -> Unit
 ) = Page(Screen.Catalog, go) {
     val focus = LocalFocusManager.current
-    val products = remember(items, category, query) {
-        category.filter(items, query).mapNotNull { it.toProduct() }
-    }
 
     Column(
         Modifier
@@ -78,17 +77,22 @@ internal fun CatalogScreen(
             selectCategory(it)
         })
 
-        if (items.isEmpty()) {
-            //
-        } else if (products.isEmpty()) {
-        } else {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                products.forEach { product ->
-                    CatalogRow(product) {
-                        focus.clearFocus()
-                        openProduct(product)
+        CatalogStateHost(state, onRetry) { items ->
+            val products = remember(items, category, query) {
+                category.filter(items, query).mapNotNull { it.toProduct() }
+            }
+
+            if (products.isEmpty()) {
+                EmptySearch { onQueryChange("") }
+            } else {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    products.forEach { product ->
+                        CatalogRow(product) {
+                            focus.clearFocus()
+                            openProduct(product)
+                        }
                     }
                 }
             }
