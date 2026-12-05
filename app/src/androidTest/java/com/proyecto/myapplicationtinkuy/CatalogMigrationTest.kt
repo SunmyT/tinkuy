@@ -8,6 +8,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.proyecto.myapplicationtinkuy.data.local.AppDatabase
 import com.proyecto.myapplicationtinkuy.data.local.migration.migrateCatalogToV9
+import com.proyecto.myapplicationtinkuy.data.local.migration.migrateProductContractToV10
 import com.proyecto.myapplicationtinkuy.data.mapper.seedCategories
 import java.util.UUID
 import org.junit.Assert.assertEquals
@@ -51,6 +52,48 @@ class CatalogMigrationTest {
     }
 
     @Test
+    fun productsFollowTheContractWithPriceInCents() {
+        val name = "catalog-v8-" + UUID.randomUUID() + ".db"
+        try {
+            openLegacyDatabase(name).use { db ->
+                migrateCatalogToV9(db)
+                migrateProductContractToV10(db)
+
+                db.query(
+                    "SELECT id, name, price_cents, image_path, category_id, owner_id, stock, unit, is_active, producer, region " +
+                        "FROM products ORDER BY id"
+                ).use { c ->
+                    assertEquals(2, c.count)
+                    c.moveToNext() // Alpaca
+                    assertEquals("Tejido de Alpaca", c.getString(1))
+                    assertEquals(8_500L, c.getLong(2)) // 85 soles
+                    assertEquals("Alpaca", c.getString(3))
+                    assertEquals("textiles", c.getString(4))
+                    assertEquals("unassigned", c.getString(5))
+                    assertEquals(20, c.getInt(6))
+                    assertEquals("unidad", c.getString(7))
+                    assertEquals(1, c.getInt(8))
+                    assertEquals("Tejidos Killa", c.getString(9))
+                    assertEquals("Cusco", c.getString(10))
+                    c.moveToNext() // Retablo
+                    assertEquals(12_000L, c.getLong(2))
+                    assertEquals(true, c.isNull(4))
+                }
+                // Ya no existen las columnas viejas.
+                db.query("PRAGMA table_info(products)").use { c ->
+                    val columns = buildList { while (c.moveToNext()) add(c.getString(1)) }
+                    assertEquals(false, "title" in columns || "unitPrice" in columns || "photoName" in columns || "category" in columns)
+                }
+                db.query("SELECT name FROM sqlite_master WHERE name = 'products_stage'").use {
+                    assertEquals(0, it.count)
+                }
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
     fun migratedCategoriesAreTheSameOnesTheSeedCreates() {
         val name = "catalog-v8-" + UUID.randomUUID() + ".db"
         try {
@@ -79,6 +122,7 @@ class CatalogMigrationTest {
             val expected = fresh.openHelper.writableDatabase
             openLegacyDatabase(legacyName).use { migrated ->
                 migrateCatalogToV9(migrated)
+                migrateProductContractToV10(migrated)
                 for (table in listOf("products", "categories")) {
                     assertEquals("Columnas de $table", describeColumns(expected, table), describeColumns(migrated, table))
                     assertEquals("Índices de $table", describeIndices(expected, table), describeIndices(migrated, table))
