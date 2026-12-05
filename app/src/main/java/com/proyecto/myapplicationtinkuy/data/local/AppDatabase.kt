@@ -27,6 +27,7 @@ import com.proyecto.myapplicationtinkuy.data.local.entity.createQuotesTable
 import com.proyecto.myapplicationtinkuy.data.local.migration.migrateCartToV3
 import com.proyecto.myapplicationtinkuy.data.local.migration.migrateCatalogToV9
 import com.proyecto.myapplicationtinkuy.data.local.migration.migrateOrderEventsToV8
+import com.proyecto.myapplicationtinkuy.data.local.migration.migrateProductContractToV10
 import com.proyecto.myapplicationtinkuy.data.local.migration.migrateOrderMoneyToV6
 import com.proyecto.myapplicationtinkuy.data.local.migration.migrateOrderOriginToV7
 import com.proyecto.myapplicationtinkuy.data.local.migration.migrateOrderStatusesToV5
@@ -38,7 +39,7 @@ import com.proyecto.myapplicationtinkuy.data.local.migration.migrateOrdersToV4
         CartEntity::class, CartItemEntity::class, QuoteEntity::class,
         BuyerProfileEntity::class, FavoriteEntity::class, DismissedProposalEntity::class
     ],
-    version = 9,
+    version = 10,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -123,13 +124,19 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                migrateProductContractToV10(db)
+            }
+        }
+
         fun get(context: Context): AppDatabase =
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
                     context.applicationContext,
                     AppDatabase::class.java,
                     "tinkuy.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10).build().also { instance = it }
             }
     }
 }

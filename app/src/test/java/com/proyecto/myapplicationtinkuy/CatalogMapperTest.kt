@@ -8,9 +8,9 @@ import org.junit.Test
 
 class CatalogMapperTest {
     private val entity = ProductEntity(
-        id = "Alpaca", title = "Tejido de Alpaca", producer = "Tejidos Killa", region = "Cusco",
-        unitPrice = 85, category = "Textiles", description = "Prenda", photoName = "Alpaca",
-        ownerId = "unassigned", categoryId = "textiles", stock = 20, unit = "unidad", isActive = true
+        id = "Alpaca", ownerId = "unassigned", categoryId = "textiles", name = "Tejido de Alpaca",
+        description = "Prenda", priceCents = 8_500L, stock = 20, unit = "unidad", imagePath = "Alpaca",
+        isActive = true, producer = "Tejidos Killa", region = "Cusco"
     )
 
     @Test
@@ -26,6 +26,6 @@ class CatalogMapperTest {
 
     @Test
     fun aProductWithoutCategoryKeepsANullCategoryId() {
-        assertNull(entity.copy(category = null, categoryId = null).toCatalogProduct().categoryId)
+        assertNull(entity.copy(categoryId = null).toCatalogProduct().categoryId)
     }
 }
