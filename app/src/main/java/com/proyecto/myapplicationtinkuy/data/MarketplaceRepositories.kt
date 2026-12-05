@@ -13,7 +13,7 @@ import com.proyecto.myapplicationtinkuy.data.repository.RoomOrderRepository
 import com.proyecto.myapplicationtinkuy.data.repository.RoomQuoteRepository
 
 internal class MarketplaceRepositories(database: AppDatabase) {
-    val products: ProductRepository = ProductRepositoryImpl(database.productDao())
+    val products: ProductRepository = ProductRepositoryImpl(database.productDao(), database.categoryDao())
     val orders: OrderRepository = RoomOrderRepository(database)
     val cart: CartRepository = RoomCartRepository(database)
     val quotes: QuoteRepository = RoomQuoteRepository(database.quoteDao())
