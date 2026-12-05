@@ -23,6 +23,7 @@ import com.proyecto.myapplicationtinkuy.ui.components.Header
 import com.proyecto.myapplicationtinkuy.ui.components.Page
 import com.proyecto.myapplicationtinkuy.ui.order.OrdersScreen
 import com.proyecto.myapplicationtinkuy.ui.order.TrackingScreen
+import com.proyecto.myapplicationtinkuy.ui.products.ProductUiState
 import com.proyecto.myapplicationtinkuy.ui.products.ProductViewModel
 import com.proyecto.myapplicationtinkuy.ui.screens.AccountScreen
 import com.proyecto.myapplicationtinkuy.ui.screens.CatalogScreen
@@ -65,7 +66,8 @@ internal fun TinkuyApp(repositories: MarketplaceRepositories, authVm: AuthViewMo
         viewModelFactory { initializer { ProductViewModel(repositories.products) } }
     }
     val productVm: ProductViewModel = viewModel(factory = productFactory)
-    val dbProducts by productVm.products.collectAsStateWithLifecycle()
+    val catalogState by productVm.uiState.collectAsStateWithLifecycle()
+    val catalogProducts = (catalogState as? ProductUiState.Content)?.products.orEmpty()
     val currentUser = authVm.currentUser
     val ownerId = currentUser?.uid
     val history = localRead(ownerId, repositories.orders::observeByOwner, "los pedidos")
@@ -125,11 +127,11 @@ internal fun TinkuyApp(repositories: MarketplaceRepositories, authVm: AuthViewMo
         )
         Screen.Home -> HomeScreen(
             go, controller.homeCategory, { controller.homeCategory = it }, controller.homeQuery, { controller.homeQuery = it },
-            openProduct, dbProducts
+            openProduct, catalogState, productVm::retry
         )
         Screen.Catalog -> CatalogScreen(
             go, controller.catalogCategory, { controller.catalogCategory = it }, controller.catalogQuery, { controller.catalogQuery = it },
-            openProduct, dbProducts
+            openProduct, catalogState, productVm::retry
         )
         Screen.Detail -> DetailScreen(
             product = product,
@@ -211,14 +213,14 @@ internal fun TinkuyApp(repositories: MarketplaceRepositories, authVm: AuthViewMo
         Screen.Help -> Help(go)
         Screen.Sync -> Sync(
             go,
-            dbProducts.size,
+            catalogProducts.size,
             cart.value?.items?.sumOf { it.quantity },
             history.value?.size,
             quotes.value?.size,
             favorites.value?.size
         )
         Screen.Favorites -> FavoritesScreen(
-            go, dbProducts.filter { it.id in favoriteIds }.mapNotNull { it.toProduct() },
+            go, catalogProducts.filter { it.id in favoriteIds }.mapNotNull { it.toProduct() },
             openProduct, favorites.message
         )
         Screen.About -> About(go)
