@@ -57,7 +57,10 @@ internal fun AccountScreen(
     LaunchedEffect(profile, isSaving, saveError, submitted) {
         val pending = submitted ?: return@LaunchedEffect
         if (isSaving) return@LaunchedEffect
-        if (pending == profile) {
+        if (pending.name == profile.name && pending.phone == profile.phone &&
+            pending.department == profile.department && pending.province == profile.province &&
+            pending.district == profile.district
+        ) {
             draft = null
             submitted = null
             saved = true

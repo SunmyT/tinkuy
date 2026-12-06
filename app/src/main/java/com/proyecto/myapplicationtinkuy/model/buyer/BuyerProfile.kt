@@ -7,7 +7,11 @@ internal data class BuyerProfile(
     val phone: String = "",
     val department: String = "",
     val province: String = "",
-    val district: String = ""
+    val district: String = "",
+    val names: String? = null,
+    val surnames: String? = null,
+    val email: String? = null,
+    val photoPath: String? = null
 ) : Serializable {
     fun normalized(): BuyerProfile = copy(
         name = name.trim(),
@@ -20,7 +24,8 @@ internal data class BuyerProfile(
     fun validationMessage(): String? = when {
         name.length !in 2..120 -> "Escribe un nombre de entre 2 y 120 caracteres."
         phone.isNotEmpty() &&
-            (!phone.matches(Regex("""\+?[0-9 ()-]+""")) || phone.count(Char::isDigit) !in 7..15) ->
+            (phone.length > 32 || !phone.matches(Regex("""\+?[0-9 ()-]+""")) ||
+                phone.count(Char::isDigit) !in 7..15) ->
             "Escribe un teléfono válido con 7 a 15 dígitos."
         listOf(department, province, district).any { it.length > 80 } ->
             "Usa hasta 80 caracteres por campo de ubicación."

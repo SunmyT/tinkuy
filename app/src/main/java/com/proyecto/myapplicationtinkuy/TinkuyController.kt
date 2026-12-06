@@ -13,7 +13,6 @@ import androidx.compose.runtime.setValue
 import com.proyecto.myapplicationtinkuy.ui.order.OrderFilter
 import com.proyecto.myapplicationtinkuy.data.MarketplaceRepositories
 import com.proyecto.myapplicationtinkuy.data.repository.CartChangedException
-import com.proyecto.myapplicationtinkuy.model.buyer.BuyerProfile
 import com.proyecto.myapplicationtinkuy.model.order.ShopOrder
 import com.proyecto.myapplicationtinkuy.model.order.ShopOrderItem
 import kotlin.coroutines.cancellation.CancellationException
@@ -21,7 +20,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-internal enum class MarketplaceWrite { Cart, Order, Quote, Profile, Favorite, Proposal }
+internal enum class MarketplaceWrite { Cart, Order, Quote, Favorite, Proposal }
 
 /**
  * Coordinates UI events and transient marketplace state.
@@ -179,12 +178,6 @@ internal class TinkuyController(
         )
     }
 
-    fun saveProfile(profile: BuyerProfile) {
-        runWrite(MarketplaceWrite.Profile, "No pudimos guardar tus datos.") { ownerId ->
-            repositories.buyer.saveProfile(ownerId, profile)
-        }
-    }
-
     fun setFavorite(product: Product, selected: Boolean) {
         runWrite(MarketplaceWrite.Favorite, "No pudimos actualizar tus favoritos.") { ownerId ->
             repositories.buyer.setFavorite(ownerId, product.name, selected)
@@ -246,11 +239,15 @@ private const val PROPOSAL_PREFIX = "sample-proposal:"
 private data class WriteState(val busy: Boolean = false, val error: String? = null)
 
 @Composable
-internal fun rememberTinkuyController(ownerId: String?, repositories: MarketplaceRepositories): TinkuyController {
+internal fun rememberTinkuyController(
+    ownerId: String?,
+    repositories: MarketplaceRepositories,
+    initialScreen: Screen
+): TinkuyController {
     val currentOwner = rememberUpdatedState(ownerId)
     val scope = rememberCoroutineScope()
     val history = rememberSaveable {
-        mutableStateOf(arrayListOf(if (ownerId != null) Screen.Home.name else Screen.Welcome.name))
+        mutableStateOf(arrayListOf(initialScreen.name))
     }
     val homeCategory = rememberSaveable { mutableStateOf(Category.All) }
     val catalogCategory = rememberSaveable { mutableStateOf(Category.All) }

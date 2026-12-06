@@ -2,9 +2,14 @@ package com.proyecto.myapplicationtinkuy.ui.auth
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.proyecto.myapplicationtinkuy.data.auth.FirebaseAuthRepository
 import com.proyecto.myapplicationtinkuy.data.auth.AuthRepository
 import com.proyecto.myapplicationtinkuy.data.auth.AuthUser
+import com.proyecto.myapplicationtinkuy.data.repository.BuyerRepository
+import com.proyecto.myapplicationtinkuy.model.buyer.BuyerProfile
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -18,33 +23,59 @@ data class AuthUiState(
     val resetSent: Boolean = false
 )
 
-class AuthViewModel(private val repo: AuthRepository) : ViewModel() {
-
-    constructor() : this(FirebaseAuthRepository())
+@HiltViewModel
+internal class AuthViewModel @Inject constructor(
+    private val repo: AuthRepository,
+    private val profiles: BuyerRepository
+) : ViewModel() {
 
     private val _state = MutableStateFlow(AuthUiState())
     val state: StateFlow<AuthUiState> = _state.asStateFlow()
 
-    val currentUser: AuthUser? get() = repo.currentUser
-    val isLoggedIn: Boolean get() = repo.currentUser != null
+    private val _session = MutableStateFlow(repo.currentUser)
+    val session: StateFlow<AuthUser?> = _session.asStateFlow()
+    private var operation: Job? = null
+    private var registration: Registration? = null
+    private var registrationUid: String? = null
 
-    // Datos del registro que se piden en dos pantallas distintas
-    private var regName = ""
-    private var regSurname = ""
-    private var regEmail = ""
-    private var regPhone = "" // pendiente: se guardará en Firestore
-
-    fun saveRegistration(name: String, surname: String, email: String, phone: String) {
-        regName = name; regSurname = surname; regEmail = email; regPhone = phone
+    init {
+        viewModelScope.launch {
+            repo.session.collect {
+                val current = repo.currentUser
+                val draftUid = registrationUid
+                if (draftUid != null && draftUid != current?.uid) clearRegistration()
+                _session.value = current
+            }
+        }
     }
 
-    fun clearMessages() = _state.update { AuthUiState() }
+    fun saveRegistration(name: String, surname: String, email: String, phone: String) {
+        registration = Registration(name.trim(), surname.trim(), email.trim(), phone.trim())
+    }
 
-    fun login(email: String, password: String, onSuccess: () -> Unit) =
-        launchAction(onSuccess) { repo.login(email, password) }
+    fun clearMessages() = _state.update { AuthUiState(loading = it.loading) }
 
-    fun register(password: String, onSuccess: () -> Unit) =
-        launchAction(onSuccess) { repo.register(regName, regSurname, regEmail, password) }
+    fun login(email: String, password: String) =
+        launchAction { repo.login(email, password) }
+
+    fun register(password: String) = launchAction {
+        val draft = registration ?: return@launchAction Result.failure(
+            IllegalStateException("Vuelve al formulario y completa tus datos.")
+        )
+        draft.toProfile().validationMessage()?.let {
+            return@launchAction Result.failure(IllegalArgumentException(it))
+        }
+        val uid = repo.register(draft.names, draft.surnames, draft.email, password).getOrElse {
+            return@launchAction Result.failure(it)
+        }
+        if (repo.currentUser?.uid != uid) {
+            clearRegistration()
+            return@launchAction Result.success(Unit)
+        }
+        registrationUid = uid
+        persistRegistration()
+        if (repo.currentUser?.uid == uid) repo.sendEmailVerification() else Result.success(Unit)
+    }
 
     fun resetPassword(email: String) =
         launchAction(onSuccess = { _state.update { it.copy(resetSent = true) } }) {
@@ -55,34 +86,61 @@ class AuthViewModel(private val repo: AuthRepository) : ViewModel() {
         onSuccess = {
             _state.update { it.copy(info = "Correo reenviado. Revisa también la carpeta de spam.") }
         }
-    ) { repo.sendEmailVerification() }
+    ) {
+        val uid = repo.currentUser?.uid
+        persistRegistration()
+        if (uid != null && repo.currentUser?.uid == uid) repo.sendEmailVerification()
+        else Result.success(Unit)
+    }
 
-    fun checkVerified(onVerified: () -> Unit) {
-        viewModelScope.launch {
-            _state.update { it.copy(loading = true, error = null, info = null) }
-            val ok = repo.isEmailVerified()
+    fun checkVerified() = launchAction {
+        val uid = repo.currentUser?.uid
+        persistRegistration()
+        if (uid != null && repo.currentUser?.uid == uid && !repo.isEmailVerified()) {
             _state.update {
-                it.copy(
-                    loading = false,
-                    info = if (ok) null else "Aún no verificaste tu correo. Abre el enlace y vuelve a intentarlo."
-                )
+                it.copy(info = "Aún no verificaste tu correo. Revisa tu conexión y vuelve a intentarlo después de abrir el enlace.")
             }
-            if (ok) onVerified()
         }
+        Result.success(Unit)
     }
 
     fun logout() {
+        operation?.cancel()
+        clearRegistration()
         repo.logout()
-        clearMessages()
+        _session.value = null
+        _state.value = AuthUiState()
+    }
+
+    private suspend fun persistRegistration() {
+        val draft = registration ?: return
+        val uid = registrationUid ?: return
+        if (repo.currentUser?.uid != uid) return
+        profiles.createProfile(uid, draft.toProfile())
+        if (registrationUid == uid) clearRegistration()
+    }
+
+    private fun clearRegistration() {
+        registration = null
+        registrationUid = null
     }
 
     private fun launchAction(
         onSuccess: () -> Unit = {},
         block: suspend () -> Result<Unit>
     ) {
-        viewModelScope.launch {
+        if (operation?.isActive == true) return
+        operation = viewModelScope.launch {
             _state.update { it.copy(loading = true, error = null, info = null) }
-            block().fold(
+            val result = try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                Result.failure(IllegalStateException("No pudimos guardar tu perfil. Inténtalo de nuevo."))
+            }
+            _session.value = repo.currentUser
+            result.fold(
                 onSuccess = {
                     _state.update { s -> s.copy(loading = false) }
                     onSuccess()
@@ -92,5 +150,15 @@ class AuthViewModel(private val repo: AuthRepository) : ViewModel() {
                 }
             )
         }
+    }
+
+    private data class Registration(val names: String, val surnames: String, val email: String, val phone: String) {
+        fun toProfile() = BuyerProfile(
+            name = "$names $surnames".trim(),
+            phone = phone,
+            names = names,
+            surnames = surnames,
+            email = email
+        )
     }
 }

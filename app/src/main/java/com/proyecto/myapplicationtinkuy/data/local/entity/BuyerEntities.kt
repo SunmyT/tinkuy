@@ -11,7 +11,15 @@ data class BuyerProfileEntity(
     val phone: String,
     val department: String,
     val province: String,
-    val district: String
+    val district: String,
+    val names: String? = null,
+    val surnames: String? = null,
+    val email: String? = null,
+    @ColumnInfo(name = "photo_path") val photoPath: String? = null,
+    @ColumnInfo(name = "created_at") val createdAt: Long? = null,
+    @ColumnInfo(name = "updated_at") val updatedAt: Long? = null,
+    @ColumnInfo(name = "sync_status") val syncStatus: String? = null,
+    val revision: String? = null
 )
 
 @Entity(tableName = "favorites", primaryKeys = ["owner_id", "product_id"])
