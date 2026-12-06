@@ -36,6 +36,7 @@ import com.proyecto.myapplicationtinkuy.ui.auth.AuthViewModel
 import com.proyecto.myapplicationtinkuy.ui.theme.MyApplicationTinkuyTheme
 import java.time.LocalDate
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -198,6 +199,29 @@ class NavigationSmokeTest {
     @Test
     fun registrationOpensPasswordAndVerification() {
         renderApp(signedIn = false)
+        completeRegistration()
+        waitForText("Verifica tu correo")
+        waitForText("Ya verifiqué mi correo")
+        compose.onNodeWithText("Ya verifiqué mi correo").performClick()
+        compose.onNodeWithText("Aún no verificaste tu correo.", substring = true).assertExists()
+        runBlocking {
+            val registered = checkNotNull(database.buyerDao().findProfile(BUYER.uid))
+            assertEquals("987654321", registered.phone)
+            assertEquals("Pérez", registered.surnames)
+        }
+    }
+
+    @Test
+    fun registrationDoesNotWriteProfileAfterTheSessionSwitchesToAnotherUid() {
+        renderApp(signedIn = false, switchAfterRegistration = true)
+        completeRegistration()
+        waitForText("Productos destacados")
+        runBlocking {
+            assertEquals(null, database.buyerDao().findProfile(OTHER_UID))
+        }
+    }
+
+    private fun completeRegistration() {
         compose.onNodeWithText("Crear Cuenta").performClick()
         enterText("Nombres", "María")
         enterText("Apellidos", "Pérez")
@@ -210,9 +234,13 @@ class NavigationSmokeTest {
         enterText("Repetir contraseña", "Tinkuy123!")
         closeSoftKeyboard()
         compose.onNodeWithText("Crear cuenta").performClick()
+    }
+
+    @Test
+    fun unverifiedRestoredSessionOpensVerification() {
+        renderApp(signedIn = true, verified = false)
         waitForText("Verifica tu correo")
-        compose.onNodeWithText("Ya verifiqué mi correo").performClick()
-        compose.onNodeWithText("Aún no verificaste tu correo.", substring = true).assertExists()
+        compose.onNodeWithText("Productos destacados").assertDoesNotExist()
     }
 
     private fun enterMarketplace() {
@@ -221,9 +249,9 @@ class NavigationSmokeTest {
         compose.onNodeWithText("Productos destacados").assertIsDisplayed()
     }
 
-    private fun renderApp(signedIn: Boolean) {
+    private fun renderApp(signedIn: Boolean, verified: Boolean = true, switchAfterRegistration: Boolean = false) {
         val repositories = MarketplaceRepositories(database)
-        val auth = AuthViewModel(TestAuthRepository(signedIn))
+        val auth = AuthViewModel(TestAuthRepository(signedIn, verified, switchAfterRegistration), repositories.buyer)
         compose.setContent {
             MyApplicationTinkuyTheme(darkTheme = false) {
                 Surface(Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -260,18 +288,26 @@ class NavigationSmokeTest {
         compose.onNodeWithText("Configuración").performScrollTo().performClick()
     }
 
-    private class TestAuthRepository(signedIn: Boolean) : AuthRepository {
-        override var currentUser: AuthUser? = BUYER.takeIf { signedIn }
-            private set
+    private class TestAuthRepository(
+        signedIn: Boolean,
+        verified: Boolean,
+        private val switchAfterRegistration: Boolean
+    ) : AuthRepository {
+        override val session = kotlinx.coroutines.flow.MutableStateFlow(BUYER.copy(emailVerified = verified).takeIf { signedIn })
+        override val currentUser: AuthUser? get() = session.value
 
         override suspend fun login(email: String, password: String): Result<Unit> {
-            currentUser = BUYER.copy(email = email)
+            session.value = BUYER.copy(email = email)
             return Result.success(Unit)
         }
 
-        override suspend fun register(name: String, surname: String, email: String, password: String): Result<Unit> {
-            currentUser = BUYER.copy(name = "$name $surname", email = email, emailVerified = false)
-            return Result.success(Unit)
+        override suspend fun register(name: String, surname: String, email: String, password: String): Result<String> {
+            session.value = if (switchAfterRegistration) {
+                AuthUser(OTHER_UID, "Otra cuenta", "other@example.test", true)
+            } else {
+                BUYER.copy(name = "$name $surname", email = email, emailVerified = false)
+            }
+            return Result.success(BUYER.uid)
         }
 
         override suspend fun sendPasswordReset(email: String) = Result.success(Unit)
@@ -281,11 +317,12 @@ class NavigationSmokeTest {
         override suspend fun isEmailVerified() = currentUser?.emailVerified == true
 
         override fun logout() {
-            currentUser = null
+            session.value = null
         }
     }
 
     private companion object {
+        const val OTHER_UID = "smoke-other-account"
         val BUYER = AuthUser("smoke-buyer", "María Pérez", "maria@example.test", true)
     }
 }

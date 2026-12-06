@@ -6,6 +6,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.proyecto.myapplicationtinkuy.data.local.AppDatabase
 import com.proyecto.myapplicationtinkuy.data.repository.RoomBuyerRepository
 import com.proyecto.myapplicationtinkuy.model.buyer.BuyerProfile
+import com.proyecto.myapplicationtinkuy.sync.SyncStatus
 import java.util.UUID
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -45,6 +46,9 @@ class RoomBuyerRepositoryTest {
             }
             withRepository(databaseName) { repository ->
                 assertEquals(profile.normalized(), repository.observeProfile("buyer-a").first())
+                val pending = checkNotNull(repository.syncCandidate("buyer-a"))
+                assertEquals(SyncStatus.PENDING_CREATE.name, pending.syncStatus)
+                assertTrue(!pending.revision.isNullOrBlank())
                 assertNull(repository.observeProfile("buyer-b").first())
                 assertEquals(setOf("proposal-1"), repository.observeDismissedProposalIds("buyer-a").first())
                 assertTrue(repository.observeDismissedProposalIds("buyer-b").first().isEmpty())

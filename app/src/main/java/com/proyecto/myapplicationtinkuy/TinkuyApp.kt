@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -19,6 +20,8 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.proyecto.myapplicationtinkuy.data.MarketplaceRepositories
 import com.proyecto.myapplicationtinkuy.model.buyer.BuyerProfile
 import com.proyecto.myapplicationtinkuy.ui.auth.AuthViewModel
+import com.proyecto.myapplicationtinkuy.ui.auth.AuthUiState
+import com.proyecto.myapplicationtinkuy.ui.profile.ProfileViewModel
 import com.proyecto.myapplicationtinkuy.ui.components.Header
 import com.proyecto.myapplicationtinkuy.ui.components.Page
 import com.proyecto.myapplicationtinkuy.ui.order.OrdersScreen
@@ -63,33 +66,68 @@ internal enum class Screen {
 @Composable
 internal fun TinkuyApp(repositories: MarketplaceRepositories, authVm: AuthViewModel = viewModel()) {
     val authState by authVm.state.collectAsStateWithLifecycle()
+    val currentUser by authVm.session.collectAsStateWithLifecycle()
+    val profileFactory = remember(repositories) {
+        viewModelFactory { initializer { ProfileViewModel(repositories.buyer) } }
+    }
+    val profileVm: ProfileViewModel = viewModel(factory = profileFactory)
+    val ownerId = currentUser?.takeIf { it.emailVerified }?.uid
+    val initialScreen = when {
+        ownerId != null -> Screen.Home
+        currentUser != null -> Screen.Verify
+        else -> Screen.Welcome
+    }
+    key(currentUser?.uid, initialScreen) {
+        SessionScreens(
+            repositories, authVm, profileVm, authState, ownerId,
+            currentUser?.email.orEmpty(), initialScreen
+        )
+    }
+}
+
+@Composable
+private fun SessionScreens(
+    repositories: MarketplaceRepositories,
+    authVm: AuthViewModel,
+    profileVm: ProfileViewModel,
+    authState: AuthUiState,
+    ownerId: String?,
+    email: String,
+    initialScreen: Screen
+) {
     val productFactory = remember(repositories) {
         viewModelFactory { initializer { ProductViewModel(repositories.products) } }
     }
     val productVm: ProductViewModel = viewModel(factory = productFactory)
     val catalogState by productVm.uiState.collectAsStateWithLifecycle()
     val catalogProducts = (catalogState as? ProductUiState.Content)?.products.orEmpty()
-    val currentUser = authVm.currentUser
-    val ownerId = currentUser?.uid
     val history = localRead(ownerId, repositories.orders::observeByOwner, "los pedidos")
     val cart = localRead(ownerId, repositories.cart::observeByOwner, "el carrito")
     val quotes = localRead(ownerId, repositories.quotes::observeByOwner, "las cotizaciones")
-    val profile = localRead(ownerId, repositories.buyer::observeProfile, "el perfil")
+    val profile = localRead(ownerId, profileVm::observeProfile, "el perfil")
+    val write by profileVm.write.collectAsStateWithLifecycle()
+    val profileWrite = write.takeIf { it.uid == ownerId }
     val favorites = localRead(ownerId, repositories.buyer::observeFavoriteIds, "los favoritos")
     val dismissed = localRead(ownerId, repositories.buyer::observeDismissedProposalIds, "las propuestas")
-    val controller = rememberTinkuyController(ownerId, repositories)
+    val controller = rememberTinkuyController(ownerId, repositories, initialScreen)
+    DisposableEffect(controller) {
+        onDispose {
+            controller.clearSession()
+            profileVm.clear()
+        }
+    }
     val screen = controller.screen
     val go: (Screen) -> Unit = controller::navigate
     val back: () -> Unit = controller::back
     val openProduct: (Product) -> Unit = controller::openProduct
     val product = controller.product
     val orders = controller.orders(history.value.orEmpty())
-    val buyer = profile.value ?: BuyerProfile(currentUser?.name.orEmpty())
+    val buyer = profile.value ?: BuyerProfile("", email = email)
     val favoriteIds = favorites.value.orEmpty()
     val visibleFavorites = catalogProducts.visibleFavorites(favoriteIds)
     val isFavorite = product.name in favoriteIds
     val savingCart = controller.busy(MarketplaceWrite.Cart) || controller.busy(MarketplaceWrite.Order)
-    LaunchedEffect(screen) { authVm.clearMessages() }
+    LaunchedEffect(screen) { if (screen != Screen.Verify) authVm.clearMessages() }
     BackHandler(enabled = controller.history.size > 1, onBack = back)
     when (screen) {
         Screen.Welcome -> WelcomeScreen(
@@ -98,7 +136,7 @@ internal fun TinkuyApp(repositories: MarketplaceRepositories, authVm: AuthViewMo
         )
         Screen.Login -> LoginScreen( // CAMBIO
             state = authState,
-            onLogin = { email, pass -> authVm.login(email, pass) { go(Screen.Home) } },
+            onLogin = authVm::login,
             onForgotPassword = { go(Screen.Forgot) },
             onRegister = { go(Screen.Register) }
         )
@@ -112,14 +150,14 @@ internal fun TinkuyApp(repositories: MarketplaceRepositories, authVm: AuthViewMo
         Screen.Password -> PasswordScreen( // CAMBIO
             state = authState,
             onBack = { go(Screen.Register) },
-            onCreateAccount = { pass -> authVm.register(pass) { go(Screen.Verify) } }
+            onCreateAccount = authVm::register
         )
         Screen.Verify -> VerifyScreen( // CAMBIO
             state = authState,
-            email = currentUser?.email.orEmpty(),
-            onBack = { go(Screen.Login) },
-            onVerify = { authVm.checkVerified { go(Screen.Home) } },
-            onResend = { authVm.resendVerification() }
+            email = email,
+            onBack = authVm::logout,
+            onVerify = authVm::checkVerified,
+            onResend = authVm::resendVerification
         )
         Screen.Forgot -> ForgotPasswordScreen( // CAMBIO
             state = authState,
@@ -196,7 +234,7 @@ internal fun TinkuyApp(repositories: MarketplaceRepositories, authVm: AuthViewMo
         Screen.Profile -> Profile(
             go,
             name = buyer.name.ifBlank { "Usuario" },
-            email = currentUser?.email.orEmpty(),
+            email = email,
             onLogout = {
                 controller.clearSession()
                 authVm.logout()
@@ -205,8 +243,8 @@ internal fun TinkuyApp(repositories: MarketplaceRepositories, authVm: AuthViewMo
         )
         Screen.Account -> key(ownerId) {
             AccountScreen(
-                go, buyer, currentUser?.email.orEmpty(), controller.busy(MarketplaceWrite.Profile),
-                controller.error(MarketplaceWrite.Profile), controller::saveProfile, profile.message
+                go, buyer, email, profileWrite?.saving == true,
+                profileWrite?.error, { if (ownerId != null) profileVm.save(ownerId, it) }, profile.message
             )
         }
         Screen.History -> History(go)
