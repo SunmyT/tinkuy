@@ -27,14 +27,12 @@ class BuyerProfileMigrationTest {
                 createBuyerTables(sqlite)
                 sqlite.execSQL("INSERT INTO buyer_profiles VALUES ('buyer-a','Rosa Quispe','1234567','Cusco','Calca','Pisac')")
                 sqlite.execSQL("INSERT INTO favorites VALUES ('buyer-a','product-a')")
-                sqlite.version = 10
+                AppDatabase.MIGRATION_10_11.migrate(sqlite)
             } finally {
                 fixture.close()
             }
 
-            val migrated = Room.databaseBuilder(context, AppDatabase::class.java, name)
-                .addMigrations(AppDatabase.MIGRATION_10_11)
-                .build()
+            val migrated = Room.databaseBuilder(context, AppDatabase::class.java, name).build()
             try {
                 val dao = migrated.buyerDao()
                 val profile = checkNotNull(dao.findProfile("buyer-a"))

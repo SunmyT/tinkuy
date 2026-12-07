@@ -81,6 +81,6 @@ class ProductViewModelTest {
         }
         override suspend fun create(draft: ProductDraft): String = error("no se usa")
         override suspend fun update(id: String, draft: ProductDraft) = error("no se usa")
-        override suspend fun deactivate(id: String) = error("no se usa")
+        override suspend fun deactivate(id: String, ownerId: String) = error("no se usa")
     }
 }

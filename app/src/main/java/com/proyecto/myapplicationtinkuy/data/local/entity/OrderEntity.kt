@@ -20,7 +20,8 @@ data class OrderEntity(
     val status: String,
     @ColumnInfo(name = "shipping_cents") val shippingCents: Long,
     // Estado técnico de sincronización con Firestore; separado del estado comercial (status).
-    @ColumnInfo(name = "sync_status") val syncStatus: String
+    @ColumnInfo(name = "sync_status") val syncStatus: String,
+    @ColumnInfo(name = "last_sync_error") val lastSyncError: String? = null
 )
 
 @Entity(

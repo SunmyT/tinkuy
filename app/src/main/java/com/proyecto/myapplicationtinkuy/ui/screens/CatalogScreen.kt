@@ -1,6 +1,7 @@
 
 package com.proyecto.myapplicationtinkuy.ui.screens
 
+import com.proyecto.myapplicationtinkuy.model.catalog.CatalogProduct
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,7 +29,6 @@ import androidx.compose.ui.unit.sp
 import com.proyecto.myapplicationtinkuy.Accent
 import com.proyecto.myapplicationtinkuy.AppIcon
 import com.proyecto.myapplicationtinkuy.Category
-import com.proyecto.myapplicationtinkuy.Product
 import com.proyecto.myapplicationtinkuy.Screen
 import com.proyecto.myapplicationtinkuy.TinkuyIcon
 import com.proyecto.myapplicationtinkuy.ui.components.CategoryChips
@@ -42,7 +42,6 @@ import com.proyecto.myapplicationtinkuy.ui.theme.Muted
 import com.proyecto.myapplicationtinkuy.ui.components.CatalogStateHost
 import com.proyecto.myapplicationtinkuy.ui.products.ProductUiState
 import com.proyecto.myapplicationtinkuy.filter
-import com.proyecto.myapplicationtinkuy.toProduct
 @Composable
 internal fun CatalogScreen(
     go: (Screen) -> Unit,
@@ -50,7 +49,7 @@ internal fun CatalogScreen(
     selectCategory: (Category) -> Unit,
     query: String,
     onQueryChange: (String) -> Unit,
-    openProduct: (Product) -> Unit,
+    openProduct: (CatalogProduct) -> Unit,
     state: ProductUiState,
     onRetry: () -> Unit
 ) = Page(Screen.Catalog, go) {
@@ -79,7 +78,7 @@ internal fun CatalogScreen(
 
         CatalogStateHost(state, onRetry) { items ->
             val products = remember(items, category, query) {
-                category.filter(items, query).mapNotNull { it.toProduct() }
+                category.filter(items, query)
             }
 
             if (products.isEmpty()) {
@@ -102,7 +101,7 @@ internal fun CatalogScreen(
 
 @Composable
 private fun CatalogRow(
-    product: Product,
+    product: CatalogProduct,
     open: () -> Unit
 ) {
     val shape = RoundedCornerShape(16.dp)
@@ -130,20 +129,20 @@ private fun CatalogRow(
             verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             Text(
-                product.title,
+                product.name,
                 color = Ink,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold
             )
 
             Text(
-                product.maker,
+                listOf(product.producer, product.region).filter { it.isNotBlank() }.joinToString(" · "),
                 color = Muted,
                 fontSize = 13.sp
             )
 
             Text(
-                product.price,
+                com.proyecto.myapplicationtinkuy.model.order.formatCents(product.priceCents),
                 color = Accent,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold

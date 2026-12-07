@@ -1,0 +1,259 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function owns(uid) { return signedIn() && request.auth.uid == uid; }
+    function participant(data) {
+      return owns(data.get('buyerId', '')) || owns(data.get('producerId', ''));
+    }
+    function exact(data, keys) { return data.keys().hasAll(keys) && data.keys().hasOnly(keys); }
+    function bounded(value, limit) { return value is string && value.size() <= limit; }
+    function uuid(id) {
+      return id is string && id.matches('^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$');
+    }
+    function epochMillis(value) {
+      return value is int && value >= 946684800000 && value <= 4102444800000;
+    }
+    function immutable(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+    function profile(uid, data) {
+      return data.keys().hasAll(['uid', 'names', 'surnames', 'email', 'phone', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'names', 'surnames', 'email', 'phone', 'photoPath', 'createdAt', 'updatedAt'])
+        && data.uid == uid && data.email == request.auth.token.email
+        && bounded(data.names, 120) && bounded(data.surnames, 120) && bounded(data.phone, 32)
+        && (!('photoPath' in data) || bounded(data.photoPath, 1024));
+    }
+    function legacyProfileTime(value) {
+      return value is number && ((value >= 946684800 && value <= 4102444800)
+        || (value >= 946684800000 && value <= 4102444800000)
+        || (value >= 946684800000000 && value <= 4102444800000000));
+    }
+    function cartItem(uid, id, data) {
+      return exact(data, ['id', 'userId', 'productId', 'quantity', 'updatedAt'])
+        && data.id == id && data.userId == uid && bounded(data.productId, 128)
+        && data.productId.size() > 0 && data.quantity is int
+        && data.quantity >= 1 && data.quantity <= 999 && epochMillis(data.updatedAt);
+    }
+    function product(id, data) {
+      return data.keys().hasAll(['id', 'ownerId', 'categoryId', 'name', 'description', 'priceCents',
+          'stock', 'unit', 'isActive', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'categoryId', 'name', 'description', 'priceCents',
+          'stock', 'unit', 'isActive', 'updatedAt', 'imagePath', 'producer', 'region', 'stockOrderId', 'writeRevision'])
+        && data.id == id && bounded(data.name, 120) && data.name.size() > 0
+        && bounded(data.categoryId, 128) && exists(/databases/$(database)/documents/categories/$(data.categoryId))
+        && bounded(data.description, 4000) && bounded(data.unit, 64)
+        && data.priceCents is int && data.priceCents > 0
+        && data.stock is int && data.stock >= 0 && data.isActive is bool
+        && (!('imagePath' in data) || bounded(data.imagePath, 1024))
+        && (!('producer' in data) || bounded(data.producer, 120))
+        && (!('region' in data) || bounded(data.region, 120))
+        && (!('writeRevision' in data) || uuid(data.writeRevision))
+        && data.updatedAt == request.time;
+    }
+    function quote(id, data) {
+      let listed = get(/databases/$(database)/documents/products/$(data.productId)).data;
+      return exact(data, ['id', 'buyerId', 'producerId', 'productId', 'quantity', 'details', 'status',
+          'createdAt', 'updatedAt'])
+        && uuid(id) && data.id == id && owns(data.buyerId) && data.status == 'PENDING'
+        && listed.ownerId == data.producerId && listed.isActive == true && data.buyerId != data.producerId
+        && data.quantity is int && data.quantity > 0 && bounded(data.details, 1000)
+        && epochMillis(data.createdAt) && data.updatedAt == data.createdAt;
+    }
+    function offer(id, data) {
+      let related = get(/databases/$(database)/documents/quoteRequests/$(data.requestId)).data;
+      return exact(data, ['id', 'requestId', 'buyerId', 'producerId', 'unitPriceCents', 'totalCents',
+          'estimatedDays', 'validUntil', 'expiresAt', 'status', 'createdAt', 'updatedAt'])
+        && uuid(id) && data.id == id && owns(data.producerId) && data.status == 'PENDING'
+        && related.producerId == data.producerId && related.buyerId == data.buyerId
+        && related.status in ['PENDING', 'PROPOSED']
+        && data.unitPriceCents is int && data.unitPriceCents > 0
+        && data.totalCents is int && data.totalCents == related.quantity * data.unitPriceCents
+        && data.estimatedDays is int && data.estimatedDays > 0
+        && data.validUntil is string && data.validUntil.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.expiresAt is timestamp && data.expiresAt > request.time
+        && data.expiresAt == timestamp.date(data.expiresAt.year(), data.expiresAt.month(), data.expiresAt.day())
+          + duration.value(5, 'h')
+        && data.validUntil == limaExpiryDate(data.expiresAt)
+        && epochMillis(data.createdAt) && data.updatedAt == data.createdAt;
+    }
+    function pad2(n) { return n < 10 ? '0' + string(n) : string(n); }
+    function limaExpiryDate(expiry) {
+      let last = expiry - duration.value(1, 'h');
+      return string(last.year()) + '-' + pad2(last.month()) + '-' + pad2(last.day());
+    }
+    function orderPath(id) { return /databases/$(database)/documents/orders/$(id); }
+    function productPath(id) { return /databases/$(database)/documents/products/$(id); }
+    function offerPath(id) { return /databases/$(database)/documents/proposals/$(id); }
+    function quotePath(id) { return /databases/$(database)/documents/quoteRequests/$(id); }
+    function eventPath(orderId, id) { return /databases/$(database)/documents/orders/$(orderId)/events/$(id); }
+    function operationPath(uid, key) { return /databases/$(database)/documents/users/$(uid)/orderOperations/$(key); }
+    function cartPath(uid, id) { return /databases/$(database)/documents/users/$(uid)/cartItems/$(id); }
+    function sourceKey(order) { return order.sourceType + '_' + order.sourceId; }
+    function freshEvent(order, fromStatus) {
+      let path = eventPath(order.id, order.lastEventId);
+      let event = getAfter(path).data;
+      return uuid(order.lastEventId) && !exists(path) && event.actorId == request.auth.uid
+        && event.fromStatus == fromStatus && event.toStatus == order.status && event.createdAt == request.time;
+    }
+    function inventoryMatches(order, sign) {
+      let line = order.items[0];
+      let path = productPath(line.productId);
+      let before = get(path).data;
+      let after = getAfter(path).data;
+      return before.ownerId == order.producerId && after.stockOrderId == order.id
+        && after.stock == before.stock + sign * line.quantity && after.stock >= 0;
+    }
+    function cartPurchase(order, line, listed) {
+      let path = cartPath(order.buyerId, order.sourceId);
+      let cart = get(path).data;
+      return cart.id == order.sourceId && cart.userId == order.buyerId && cart.productId == line.productId
+        && cart.quantity == line.quantity && line.unitPriceCents == listed.priceCents
+        && !existsAfter(path);
+    }
+    function proposalPurchase(order, line) {
+      let path = offerPath(order.sourceId);
+      let offer = get(path).data;
+      let accepted = getAfter(path).data;
+      let quote = get(quotePath(offer.requestId)).data;
+      let closed = getAfter(quotePath(offer.requestId)).data;
+      return offer.buyerId == order.buyerId && offer.producerId == order.producerId
+        && offer.status == 'PENDING' && offer.expiresAt is timestamp && request.time < offer.expiresAt
+        && quote.buyerId == order.buyerId && quote.producerId == order.producerId
+        && quote.productId == line.productId && quote.quantity == line.quantity
+        && offer.unitPriceCents == line.unitPriceCents && offer.totalCents == order.totalCents
+        && accepted.status == 'ACCEPTED' && accepted.orderId == order.id
+        && closed.status == 'ACCEPTED' && closed.orderId == order.id;
+    }
+    function validOrderLine(order) {
+      let line = order.items[0];
+      let listed = get(productPath(line.productId)).data;
+      return exact(line, ['productId', 'productName', 'quantity', 'unitPriceCents'])
+        && line.quantity is int && line.quantity >= 1 && line.quantity <= 999
+        && line.unitPriceCents is int && line.unitPriceCents > 0 && order.totalCents is int
+        && order.totalCents == line.quantity * line.unitPriceCents
+        && listed.isActive == true && listed.name == line.productName && listed.ownerId == order.producerId
+        && (order.sourceType == 'CART' && cartPurchase(order, line, listed)
+          || order.sourceType == 'PROPOSAL' && proposalPurchase(order, line));
+    }
+    function createOrder(id, order) {
+      let claim = operationPath(order.buyerId, sourceKey(order));
+      return exact(order, ['id', 'buyerId', 'producerId', 'sourceType', 'sourceId', 'items',
+          'totalCents', 'status', 'createdAt', 'updatedAt', 'lastEventId'])
+        && uuid(id) && order.id == id && owns(order.buyerId) && uuid(order.sourceId)
+        && order.producerId != order.buyerId && order.producerId != 'unassigned'
+        && order.status == 'PENDING' && order.createdAt == request.time && order.updatedAt == request.time
+        && order.items is list && order.items.size() == 1
+        && !exists(claim) && getAfter(claim).data.orderId == id
+        && validOrderLine(order) && inventoryMatches(order, -1) && freshEvent(order, null);
+    }
+    function allowedTransition(before, next) {
+      return (before.status in ['PENDING', 'CONFIRMED'] && next == 'CANCELED' && participant(before))
+        || (owns(before.producerId) && ((before.status == 'PENDING' && next == 'CONFIRMED')
+          || (before.status == 'CONFIRMED' && next == 'IN_PRODUCTION')
+          || (before.status == 'IN_PRODUCTION' && next == 'SHIPPED')))
+        || (owns(before.buyerId) && before.status == 'SHIPPED' && next == 'DELIVERED');
+    }
+    function stockWrite(id, before, after) {
+      let path = orderPath(after.stockOrderId);
+      let order = getAfter(path).data;
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stock', 'stockOrderId'])
+        && order.items[0].productId == id && order.producerId == before.ownerId && after.stock >= 0
+        && ((!exists(path) && order.status == 'PENDING' && owns(order.buyerId)
+          && after.stock == before.stock - order.items[0].quantity)
+        || (exists(path) && get(path).data.status in ['PENDING', 'CONFIRMED']
+          && order.status == 'CANCELED' && participant(order)
+          && after.stock == before.stock + order.items[0].quantity));
+    }
+    function decisionOrder(id) {
+      let path = orderPath(id);
+      let order = getAfter(path).data;
+      return !exists(path) && order.sourceType == 'PROPOSAL' && order.status == 'PENDING'
+        && owns(order.buyerId) ? order.sourceId : '';
+    }
+
+    match /users/{uid} {
+      allow get: if owns(uid);
+      allow create: if owns(uid) && profile(uid, request.resource.data)
+        && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time;
+      allow update: if owns(uid) && profile(uid, request.resource.data) && immutable(['uid', 'createdAt'])
+        && (request.resource.data.updatedAt == request.time ||
+          (legacyProfileTime(resource.data.updatedAt) && legacyProfileTime(request.resource.data.updatedAt)
+           && request.resource.data.updatedAt >= resource.data.updatedAt));
+
+      match /cartItems/{id} {
+        allow read, delete: if owns(uid);
+        allow create: if owns(uid) && uuid(id) && cartItem(uid, id, request.resource.data);
+        allow update: if owns(uid) && cartItem(uid, id, request.resource.data)
+          && immutable(['id', 'userId', 'productId'])
+          && request.resource.data.updatedAt >= resource.data.updatedAt;
+      }
+      match /orderOperations/{key} {
+        allow get: if owns(uid);
+        allow create: if owns(uid) && exact(request.resource.data, ['orderId'])
+          && validClaim(uid, key, request.resource.data.orderId);
+      }
+    }
+    function validClaim(uid, key, id) {
+      let path = orderPath(id);
+      let order = getAfter(path).data;
+      return !exists(path) && order.buyerId == uid && key == sourceKey(order);
+    }
+    match /categories/{id} {
+      allow read: if signedIn();
+    }
+    match /products/{id} {
+      allow read: if signedIn();
+      allow create: if signedIn() && uuid(id) && owns(request.resource.data.ownerId)
+        && product(id, request.resource.data) && !('stockOrderId' in request.resource.data);
+      allow update: if (owns(resource.data.ownerId) && product(id, request.resource.data)
+        && immutable(['id', 'ownerId', 'stock', 'stockOrderId']))
+        || (signedIn() && stockWrite(id, resource.data, request.resource.data));
+    }
+    match /quoteRequests/{id} {
+      allow read: if participant(resource.data);
+      allow create: if signedIn() && quote(id, request.resource.data);
+      allow update: if owns(resource.data.buyerId) && resource.data.status in ['PENDING', 'PROPOSED']
+        && request.resource.data.status == 'ACCEPTED'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'orderId'])
+        && getAfter(offerPath(decisionOrder(request.resource.data.orderId))).data.requestId == id;
+    }
+    match /proposals/{id} {
+      allow read: if participant(resource.data);
+      allow create: if signedIn() && offer(id, request.resource.data);
+      allow update: if owns(resource.data.buyerId) && resource.data.status == 'PENDING'
+        && resource.data.expiresAt is timestamp && request.time < resource.data.expiresAt
+        && ((request.resource.data.status == 'ACCEPTED'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'orderId'])
+          && decisionOrder(request.resource.data.orderId) == id)
+        || (request.resource.data.status == 'REJECTED'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])));
+    }
+    match /orders/{id} {
+      allow read: if participant(resource.data);
+      allow create: if signedIn() && createOrder(id, request.resource.data);
+      allow update: if signedIn() && resource.data.id == id && resource.data.items.size() == 1
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt', 'lastEventId'])
+        && request.resource.data.updatedAt == request.time
+        && allowedTransition(resource.data, request.resource.data.status)
+        && freshEvent(request.resource.data, resource.data.status)
+        && (request.resource.data.status != 'CANCELED' || inventoryMatches(request.resource.data, 1));
+      match /events/{eventId} {
+        allow read: if participant(get(orderPath(id)).data);
+        allow create: if signedIn() && validEvent(id, eventId, request.resource.data);
+      }
+    }
+    function validEvent(id, eventId, event) {
+      let path = orderPath(id);
+      let order = getAfter(path).data;
+      return exact(event, ['actorId', 'fromStatus', 'toStatus', 'createdAt'])
+        && event.actorId == request.auth.uid && event.createdAt == request.time
+        && order.updatedAt == request.time && order.lastEventId == eventId && order.status == event.toStatus
+        && ((!exists(path) && event.fromStatus == null)
+          || (exists(path) && get(path).data.lastEventId != eventId && get(path).data.status == event.fromStatus));
+    }
+    match /{path=**} {
+      allow read, write: if false;
+    }
+  }
+}

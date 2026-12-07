@@ -1,4 +1,4 @@
-﻿package com.proyecto.myapplicationtinkuy.ui.products
+package com.proyecto.myapplicationtinkuy.ui.products
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -27,6 +27,12 @@ import kotlinx.coroutines.launch
 class ProductViewModel(private val repository: ProductRepository) : ViewModel() {
     private val attempt = MutableStateFlow(0)
 
+    val categories = repository.observeCategories()
+
+    fun productsOwnedBy(uid: String) = repository.observeAll().map { items ->
+        items.filter { it.ownerId == uid }.map { it.toCatalogProduct() }
+    }
+
     val uiState: StateFlow<ProductUiState> = attempt
         .flatMapLatest { load() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ProductUiState.Loading)
@@ -51,7 +57,7 @@ class ProductViewModel(private val repository: ProductRepository) : ViewModel() 
         onSaved(saved)
     }
 
-    fun deactivate(id: String) = run { repository.deactivate(id) }
+    fun deactivate(id: String, ownerId: String) = run { repository.deactivate(id, ownerId) }
 
     private fun run(block: suspend () -> Unit) {
         _actionError.value = null

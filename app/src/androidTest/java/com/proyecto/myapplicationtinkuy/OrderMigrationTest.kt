@@ -215,6 +215,7 @@ class OrderMigrationTest {
                 migrateOrderMoneyToV6(migrated)
                 migrateOrderOriginToV7(migrated)
                 migrateOrderEventsToV8(migrated)
+                com.proyecto.myapplicationtinkuy.data.local.migration.migrateOrderSyncToV13(migrated)
                 for (table in listOf("orders", "order_items", "order_events")) {
                     assertEquals("Columnas de $table", describeColumns(expected, table), describeColumns(migrated, table))
                     assertEquals("Índices de $table", describeIndices(expected, table), describeIndices(migrated, table))
@@ -225,6 +226,58 @@ class OrderMigrationTest {
             fresh.close()
             context.deleteDatabase(freshName)
             context.deleteDatabase(legacyName)
+        }
+    }
+
+    @Test
+    fun upgradesBothVersionFourSchemasWithoutLosingCartQuotesOrOrders() {
+        for (sunmy in listOf(false, true)) {
+            val name = "integrated-v4-${UUID.randomUUID()}.db"
+            try {
+                openLegacyDatabase(name).use { legacy ->
+                    AppDatabase.MIGRATION_2_3.migrate(legacy)
+                    legacy.execSQL("INSERT INTO carts VALUES ('buyer-a', 'checkout-a')")
+                    legacy.execSQL("INSERT INTO cart_items VALUES ('buyer-a', 'Alpaca', 2)")
+                    legacy.execSQL("INSERT INTO quotes VALUES ('buyer-a', 'request-a', 'Alpaca', 'Alpaca', 'Productor', 2, 'Detalle', 1)")
+                    if (sunmy) {
+                        com.proyecto.myapplicationtinkuy.data.local.migration.createProposalsTable(legacy)
+                        legacy.execSQL("INSERT INTO proposals VALUES ('proposal-a','request-a','buyer-a','producer-a',2550,5100,3,'2099-01-01','ACCEPTED',1,1,'PENDING_UPDATE',NULL)")
+                        legacy.execSQL("UPDATE orders SET request_id = 'proposal:proposal-a' WHERE request_id = 'cart-1'")
+                    } else {
+                        AppDatabase.MIGRATION_3_4.migrate(legacy)
+                    }
+                    legacy.version = 4
+                }
+                val room = Room.databaseBuilder(context, AppDatabase::class.java, name)
+                    .addMigrations(AppDatabase.MIGRATION_4_12, AppDatabase.MIGRATION_12_13)
+                    .build()
+                try {
+                        val db = room.openHelper.writableDatabase
+                        db.query("SELECT id, quantity FROM cart_items").use {
+                            check(it.moveToFirst())
+                            UUID.fromString(it.getString(0))
+                            assertEquals(2, it.getInt(1))
+                        }
+                        db.query("SELECT request_id FROM quotes").use {
+                            check(it.moveToFirst())
+                            assertEquals("request-a", it.getString(0))
+                        }
+                        db.query("SELECT id FROM orders").use {
+                            assertEquals(3, it.count)
+                            while (it.moveToNext()) UUID.fromString(it.getString(0))
+                        }
+                        db.query("SELECT id FROM proposals").use { assertEquals(if (sunmy) 1 else 0, it.count) }
+                        if (sunmy) {
+                            db.query("SELECT id FROM orders WHERE source_type = 'PROPOSAL' AND source_id = 'proposal-a'").use {
+                                assertEquals(1, it.count)
+                            }
+                        }
+                    } finally {
+                    room.close()
+                }
+            } finally {
+                context.deleteDatabase(name)
+            }
         }
     }
 

@@ -24,5 +24,8 @@ data class CartEntity(
 data class CartItemEntity(
     @ColumnInfo(name = "owner_id") val ownerId: String,
     @ColumnInfo(name = "product_id") val productId: String,
-    val quantity: Int
+    val quantity: Int,
+    @ColumnInfo(defaultValue = "''") val id: String = "",
+    @ColumnInfo(name = "updated_at", defaultValue = "0") val updatedAt: Long = 0,
+    @ColumnInfo(name = "sync_status", defaultValue = "'PENDING_CREATE'") val syncStatus: String = "PENDING_CREATE"
 )

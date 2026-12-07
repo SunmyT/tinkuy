@@ -20,5 +20,14 @@ interface ProductRepository {
     suspend fun update(id: String, draft: ProductDraft)
 
     /** Lo oculta del catálogo sin borrarlo: los pedidos antiguos siguen apuntando a él. */
-    suspend fun deactivate(id: String)
+    suspend fun deactivate(id: String, ownerId: String)
+}
+
+internal fun requireCommercialProduct(product: ProductEntity?, buyerId: String): ProductEntity {
+    require(product != null && product.isActive) { "El producto no está disponible." }
+    require(product.ownerId.isNotBlank() && product.ownerId != "unassigned") {
+        "El producto todavía no tiene un productor identificado."
+    }
+    require(product.ownerId != buyerId) { "El comprador y el productor deben ser cuentas distintas." }
+    return product
 }

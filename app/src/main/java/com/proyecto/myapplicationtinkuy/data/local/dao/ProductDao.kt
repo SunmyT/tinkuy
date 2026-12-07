@@ -26,6 +26,30 @@ interface ProductDao {
     @Query("UPDATE products SET is_active = :active WHERE id = :id")
     suspend fun setActive(id: String, active: Boolean): Int
 
+    @Query("SELECT * FROM products WHERE owner_id = :uid AND sync_status != 'SYNCED'")
+    suspend fun pending(uid: String): List<ProductEntity>
+
+    @Query("""
+        UPDATE products SET name = :name, description = :description, category_id = :categoryId,
+          price_cents = :price, stock = CASE WHEN sync_status = 'PENDING_CREATE'
+              AND remote_updated_at IS NULL THEN :initialStock ELSE stock END,
+          unit = :unit, image_path = :image, producer = :producer, region = :region,
+          write_revision = :revision, last_sync_error = NULL,
+          sync_status = CASE WHEN sync_status = 'PENDING_CREATE' THEN 'PENDING_CREATE' ELSE 'PENDING_UPDATE' END
+        WHERE id = :id AND owner_id = :uid
+    """)
+    suspend fun editOwned(
+        id: String, uid: String, name: String, description: String, categoryId: String?,
+        price: Long, initialStock: Int, unit: String, image: String, producer: String, region: String, revision: String
+    ): Int
+
+    @Query("""
+        UPDATE products SET is_active = 0, write_revision = :revision, last_sync_error = NULL,
+          sync_status = CASE WHEN sync_status = 'PENDING_CREATE' THEN 'PENDING_CREATE' ELSE 'PENDING_UPDATE' END
+        WHERE id = :id AND owner_id = :uid
+    """)
+    suspend fun deactivateOwned(id: String, uid: String, revision: String): Int
+
     @Upsert
     suspend fun upsertAll(items: List<ProductEntity>)
 }

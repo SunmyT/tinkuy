@@ -23,24 +23,35 @@ internal class SyncWorker(
         val uid = inputData.getString(UID) ?: return Result.failure()
         return try {
             withTimeout(60_000) {
+                var retry = false
+                var rejected = false
                 for (participant in participants) {
                     if (auth.currentUser?.uid != uid) return@withTimeout Result.success()
-                    participant.synchronize(uid)
+                    try {
+                        participant.synchronize(uid)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: FirebaseFirestoreException) {
+                        when (e.code) {
+                            FirebaseFirestoreException.Code.PERMISSION_DENIED,
+                            FirebaseFirestoreException.Code.INVALID_ARGUMENT -> rejected = true
+                            else -> retry = true
+                        }
+                    } catch (_: Exception) {
+                        retry = true
+                    }
                 }
-                Result.success()
+                when {
+                    auth.currentUser?.uid != uid -> Result.success()
+                    retry -> Result.retry()
+                    rejected -> Result.failure()
+                    else -> Result.success()
+                }
             }
         } catch (_: TimeoutCancellationException) {
             Result.retry()
         } catch (e: CancellationException) {
             throw e
-        } catch (e: FirebaseFirestoreException) {
-            when (e.code) {
-                FirebaseFirestoreException.Code.PERMISSION_DENIED,
-                FirebaseFirestoreException.Code.INVALID_ARGUMENT -> Result.failure()
-                else -> Result.retry()
-            }
-        } catch (_: Exception) {
-            if (auth.currentUser?.uid == uid) Result.retry() else Result.success()
         }
     }
 

@@ -59,7 +59,7 @@ internal fun AccountScreen(
         if (isSaving) return@LaunchedEffect
         if (pending.name == profile.name && pending.phone == profile.phone &&
             pending.department == profile.department && pending.province == profile.province &&
-            pending.district == profile.district
+            pending.district == profile.district && (pending.photoPath == null || pending.photoPath == profile.photoPath)
         ) {
             draft = null
             submitted = null
@@ -82,7 +82,12 @@ internal fun AccountScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Header("Mi cuenta") { go(Screen.Profile) }
-        Avatar(Modifier.size(88.dp).align(Alignment.CenterHorizontally))
+        Text(if (com.proyecto.myapplicationtinkuy.LocalProducerMode.current) "Modo productor" else "Modo comprador", color = Muted)
+        Avatar(Modifier.size(88.dp).align(Alignment.CenterHorizontally), photoPath = displayed.photoPath)
+        if (editing) com.proyecto.myapplicationtinkuy.ui.components.PhotoPickerButton(
+            com.proyecto.myapplicationtinkuy.data.remote.CloudinaryPhotos.Destination.PROFILE,
+            { url -> draft = draft?.copy(photoPath = url) }, enabled = !readOnly
+        )
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -135,7 +140,9 @@ internal fun AccountScreen(
                 Modifier.fillMaxWidth(),
                 enabled = !readOnly && displayed.normalized() != profile
             ) {
-                val updated = displayed.normalized()
+                val updated = displayed.normalized().copy(
+                    photoPath = displayed.photoPath?.takeIf { it != profile.photoPath }
+                )
                 val issue = updated.validationMessage()
                 if (issue == null) {
                     submitted = updated

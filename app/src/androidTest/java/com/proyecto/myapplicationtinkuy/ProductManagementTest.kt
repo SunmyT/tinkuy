@@ -62,7 +62,7 @@ class ProductManagementTest {
     @Test
     fun deactivatingHidesTheProductButKeepsTheRow() = withRepository { repository ->
         val id = repository.create(draft)
-        repository.deactivate(id)
+        repository.deactivate(id, draft.ownerId)
 
         assertFalse(repository.getById(id)!!.isActive)
         assertTrue(repository.observeActive().first().none { it.id == id })
@@ -72,7 +72,7 @@ class ProductManagementTest {
     @Test
     fun editingAnInactiveProductDoesNotReactivateIt() = withRepository { repository ->
         val id = repository.create(draft)
-        repository.deactivate(id)
+        repository.deactivate(id, draft.ownerId)
         repository.update(id, draft.copy(name = "Otro nombre"))
 
         assertFalse(repository.getById(id)!!.isActive)
@@ -86,7 +86,7 @@ class ProductManagementTest {
         } catch (expected: IllegalArgumentException) {
         }
         try {
-            repository.deactivate("no-existe")
+            repository.deactivate("no-existe", draft.ownerId)
             fail("debía rechazar un id inexistente")
         } catch (expected: IllegalArgumentException) {
         }

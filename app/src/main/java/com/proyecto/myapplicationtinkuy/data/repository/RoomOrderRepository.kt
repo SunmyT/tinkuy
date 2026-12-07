@@ -23,7 +23,8 @@ import kotlinx.coroutines.flow.map
 internal class RoomOrderRepository(
     private val database: AppDatabase,
     private val newId: () -> String = { UUID.randomUUID().toString() },
-    private val now: () -> Long = System::currentTimeMillis
+    private val now: () -> Long = System::currentTimeMillis,
+    private val schedule: (String) -> Unit = {}
 ) : OrderRepository {
     private val dao = database.orderDao()
 
@@ -31,21 +32,19 @@ internal class RoomOrderRepository(
         orders.map { it.toModel() }
     }
 
+    override fun observeParticipantOrders(uid: String) = dao.observeByParticipant(uid).map { orders ->
+        orders.map { it.toModel() }
+    }
+
+    override fun observeParticipantEvents(uid: String, orderId: String) =
+        dao.observeParticipantEvents(uid, orderId).map { events -> events.map { it.toModel() } }
+
     override fun observeEvents(orderId: String) = dao.observeEvents(orderId).map { events ->
         events.map { it.toModel() }
     }
 
-    internal suspend fun findByRequest(ownerId: String, requestId: String): ShopOrder? =
-        findBySource(ownerId, sourceTypeOf(requestId), requestId)
-
     private suspend fun findBySource(buyerId: String, type: OrderSourceType, sourceId: String): ShopOrder? =
         dao.findBySource(buyerId, type.name, sourceId)?.toModel()
-
-    override suspend fun createPending(
-        ownerId: String,
-        requestId: String,
-        items: List<ShopOrderItem>
-    ): ShopOrder = create(ownerId, UNASSIGNED_PRODUCER, sourceTypeOf(requestId), requestId, items)
 
     override suspend fun create(
         buyerId: String,
@@ -55,13 +54,16 @@ internal class RoomOrderRepository(
         items: List<ShopOrderItem>
     ): ShopOrder {
         require(buyerId.isNotBlank() && producerId.isNotBlank() && sourceId.isNotBlank())
-        require(items.isNotEmpty() && items.all { it.quantity > 0 && it.unitPrice >= 0 })
+        require(producerId != UNASSIGNED_PRODUCER && buyerId != producerId)
+        require(items.isNotEmpty() && items.all { it.quantity > 0 && it.unitPriceCents >= 0 })
 
         return database.withTransaction {
             findBySource(buyerId, sourceType, sourceId)?.let { return@withTransaction it }
 
+            val stableSource = runCatching { UUID.fromString(sourceId).toString() == sourceId }.getOrDefault(false)
             val order = OrderEntity(
-                id = newId(),
+                id = if (stableSource) UUID.nameUUIDFromBytes("$buyerId/${sourceType.name}/$sourceId".toByteArray()).toString()
+                else newId(),
                 buyerId = buyerId,
                 producerId = producerId,
                 sourceType = sourceType.name,
@@ -75,16 +77,19 @@ internal class RoomOrderRepository(
                 OrderItemEntity(
                     orderId = order.id,
                     position = index,
-                    productId = item.product.name,
+                    productId = item.productId,
                     quantity = item.quantity,
                     productName = item.productName,
-                    unitPriceCents = solesToCents(item.unitPrice)
+                    unitPriceCents = item.unitPriceCents
                 )
             }
             dao.insertOrder(order)
             dao.insertItems(lines)
             dao.insertEvent(
-                OrderEventEntity(newId(), order.id, null, OrderStatus.PENDING.name, buyerId, now())
+                OrderEventEntity(
+                    if (stableSource) UUID.nameUUIDFromBytes("${order.id}/created".toByteArray()).toString() else newId(),
+                    order.id, null, OrderStatus.PENDING.name, buyerId, now()
+                )
             )
             OrderWithItems(order, lines).toModel()
         }
@@ -93,11 +98,18 @@ internal class RoomOrderRepository(
     override suspend fun updateStatus(orderId: String, next: OrderStatus, actorId: String): ShopOrder {
         require(orderId.isNotBlank() && actorId.isNotBlank())
 
-        return database.withTransaction {
+        val updated = database.withTransaction {
             val current = dao.findById(orderId)
                 ?: throw NoSuchElementException("No existe el pedido $orderId")
+            require(actorId != UNASSIGNED_PRODUCER &&
+                (actorId == current.order.buyerId || actorId == current.order.producerId)) {
+                "Solo un participante puede cambiar el estado del pedido."
+            }
             val from = OrderStatus.valueOf(current.order.status)
             if (!from.canTransitionTo(next)) throw InvalidOrderTransitionException(from, next)
+            require(from.canTransitionBy(next, actorId, current.order.buyerId, current.order.producerId)) {
+                "La cuenta no puede realizar esta transición."
+            }
 
             // Un pedido que nunca llegó a Firestore sigue siendo una creación pendiente.
             val sync = if (current.order.syncStatus == SyncStatus.PENDING_CREATE.name) {
@@ -109,6 +121,8 @@ internal class RoomOrderRepository(
             dao.insertEvent(OrderEventEntity(newId(), orderId, from.name, next.name, actorId, now()))
             checkNotNull(dao.findById(orderId)).toModel()
         }
+        schedule(actorId)
+        return updated
     }
 
     private fun OrderEventEntity.toModel() = OrderEvent(
@@ -126,26 +140,26 @@ internal class RoomOrderRepository(
         status = OrderStatus.valueOf(order.status),
         items = items.sortedBy { it.position }.map {
             ShopOrderItem(
-                Product.valueOf(it.productId),
+                Product.entries.firstOrNull { product -> product.name == it.productId } ?: Product.Alpaca,
                 it.quantity,
                 centsToSoles(it.unitPriceCents),
-                it.productName
+                it.productName,
+                it.unitPriceCents,
+                it.productId
             )
         },
         shipping = centsToSoles(order.shippingCents),
+        shippingCents = order.shippingCents,
         buyerId = order.buyerId,
         producerId = order.producerId,
         sourceType = OrderSourceType.valueOf(order.sourceType),
         sourceId = order.sourceId,
-        syncStatus = SyncStatus.valueOf(order.syncStatus)
+        syncStatus = SyncStatus.valueOf(order.syncStatus),
+        lastSyncError = order.lastSyncError
     )
 
     private companion object {
         /** El catálogo de ejemplo aún no tiene ID de productor; se asigna cuando Ana migre productos. */
         const val UNASSIGNED_PRODUCER = "unassigned"
-        const val PROPOSAL_PREFIX = "sample-proposal:"
-
-        fun sourceTypeOf(requestId: String) =
-            if (requestId.startsWith(PROPOSAL_PREFIX)) OrderSourceType.PROPOSAL else OrderSourceType.CART
     }
 }

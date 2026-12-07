@@ -16,6 +16,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
@@ -244,8 +245,8 @@ internal fun CategoryChips(
 
 @Composable
 internal fun Grid(
-    products: List<Product>,
-    openProduct: (Product) -> Unit,
+    products: List<CatalogProduct>,
+    openProduct: (CatalogProduct) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -276,7 +277,7 @@ internal fun Grid(
 
 @Composable
 private fun Card(
-    product: Product,
+    product: CatalogProduct,
     modifier: Modifier,
     open: () -> Unit
 ) {
@@ -301,7 +302,7 @@ private fun Card(
             verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             Text(
-                product.title,
+                product.name,
                 color = Ink,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -311,7 +312,7 @@ private fun Card(
             )
 
             Text(
-                product.maker,
+                listOf(product.producer, product.region).filter { it.isNotBlank() }.joinToString(" · "),
                 color = Muted,
                 fontSize = 12.sp,
                 maxLines = 1,
@@ -319,7 +320,7 @@ private fun Card(
             )
 
             Text(
-                product.price,
+                com.proyecto.myapplicationtinkuy.model.order.formatCents(product.priceCents),
                 Modifier.padding(top = 3.dp),
                 color = TinkuyGreen,
                 fontSize = 15.sp,
@@ -330,14 +331,20 @@ private fun Card(
 }
 
 @Composable
+internal fun Thumb(product: Product, modifier: Modifier = Modifier) {
+    Image(painterResource(product.photo), contentDescription = null, modifier = modifier, contentScale = ContentScale.Crop)
+}
+
+@Composable
 internal fun Thumb(
-    product: Product,
+    product: CatalogProduct,
     modifier: Modifier
 ) {
-    Image(
-        painter = painterResource(product.photo),
-        contentDescription = null,
-        modifier = modifier,
-        contentScale = androidx.compose.ui.layout.ContentScale.Crop
-    )
+    CloudPhoto(product.imagePath, modifier) { placeholder ->
+        Image(
+            painter = painterResource(Product.entries.firstOrNull { it.name == product.imagePath }?.photo
+                ?: com.proyecto.myapplicationtinkuy.R.drawable.product_alpaca),
+            contentDescription = null, modifier = placeholder, contentScale = ContentScale.Crop
+        )
+    }
 }

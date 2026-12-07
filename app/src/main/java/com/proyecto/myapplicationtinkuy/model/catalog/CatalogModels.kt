@@ -28,5 +28,9 @@ data class CatalogProduct(
     val isActive: Boolean,
     // Datos de presentación que el catálogo actual muestra; saldrán de users/{ownerId} más adelante.
     val producer: String,
-    val region: String
-)
+    val region: String,
+    val syncStatus: String = "SYNCED",
+    val lastSyncError: String? = null
+) {
+    val hasIdentifiedOwner: Boolean get() = ownerId.isNotBlank() && ownerId != "unassigned"
+}

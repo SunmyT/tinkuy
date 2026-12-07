@@ -1,6 +1,7 @@
 package com.proyecto.myapplicationtinkuy
 
 import androidx.room.Room
+import com.proyecto.myapplicationtinkuy.data.mapper.toEntity
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.proyecto.myapplicationtinkuy.data.local.AppDatabase
@@ -22,15 +23,18 @@ class RoomCartRepositoryTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
     @Test
-    fun savedCartIsIsolatedAndRemainsEmptyAfterIdempotentCheckout() = runBlocking {
+    fun savedCartIsIsolatedAndRetainedUntilConfirmation() = runBlocking {
         val name = "cart-" + UUID.randomUUID() + ".db"
         try {
             val adjustedCheckoutId = withDatabase(name) { database ->
                 val cart = RoomCartRepository(database)
+                database.productDao().upsertAll(listOf(Product.Alpaca, Product.Coffee).map {
+                    it.toEntity().copy(ownerId = "producer-a")
+                })
                 val initial = cart.observeByOwner("buyer-a").first()
-                assertEquals(2, initial.items.sumOf { it.quantity })
-                val first = async { cart.changeQuantity("buyer-a", Product.Alpaca, 1) }
-                val second = async { cart.changeQuantity("buyer-a", Product.Alpaca, 1) }
+                assertTrue(initial.items.isEmpty())
+                val first = async { cart.changeQuantity("buyer-a", Product.Alpaca.name, 1) }
+                val second = async { cart.changeQuantity("buyer-a", Product.Alpaca.name, 1) }
                 first.await()
                 second.await()
                 val adjusted = cart.observeByOwner("buyer-a").first()
@@ -44,21 +48,20 @@ class RoomCartRepositoryTest {
                 val cart = RoomCartRepository(database)
                 val adjusted = cart.observeByOwner("buyer-a").first()
                 assertEquals(adjustedCheckoutId, adjusted.checkoutId)
-                assertEquals(4, adjusted.items.sumOf { it.quantity })
+                assertEquals(2, adjusted.items.sumOf { it.quantity })
 
-                assertEquals(2, cart.observeByOwner("buyer-b").first().items.sumOf { it.quantity })
+                assertTrue(cart.observeByOwner("buyer-b").first().items.isEmpty())
                 val order = cart.checkout("buyer-a", adjusted.checkoutId)
-                assertEquals(4, order.units)
-                assertTrue(cart.observeByOwner("buyer-a").first().items.isEmpty())
+                assertEquals(2, order.units)
+                assertEquals(2, cart.observeByOwner("buyer-a").first().items.single().quantity)
                 order.id
             }
 
             withDatabase(name) { database ->
                 val cart = RoomCartRepository(database)
-                assertTrue(cart.observeByOwner("buyer-a").first().items.isEmpty())
-                cart.changeQuantity("buyer-a", Product.Coffee, 1)
+                assertEquals(2, cart.observeByOwner("buyer-a").first().items.single().quantity)
                 assertEquals(savedOrderId, cart.checkout("buyer-a", adjustedCheckoutId).id)
-                assertEquals(Product.Coffee, cart.observeByOwner("buyer-a").first().items.single().product)
+                assertEquals(Product.Alpaca, cart.observeByOwner("buyer-a").first().items.single().product)
                 assertEquals(1, RoomOrderRepository(database).observeByOwner("buyer-a").first().size)
             }
         } finally {
@@ -68,13 +71,43 @@ class RoomCartRepositoryTest {
     }
 
     @Test
-    fun checkoutRollsBackTheOrderIfClearingTheCartFails() = runBlocking {
+    fun checkoutLeavesUnsupportedProducerGroupsIntactAndRetriesStable() = runBlocking {
         val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         try {
             val cart = RoomCartRepository(database)
+            database.productDao().upsertAll(listOf(
+                Product.Alpaca.toEntity().copy(ownerId = "producer-a"),
+                Product.Ceramic.toEntity().copy(ownerId = "producer-a"),
+                Product.Coffee.toEntity().copy(ownerId = "producer-b")
+            ))
+            for (product in listOf(Product.Alpaca, Product.Ceramic, Product.Coffee)) {
+                cart.changeQuantity("buyer-a", product.name, 1)
+            }
+            val initial = cart.observeByOwner("buyer-a").first()
+            val first = cart.checkout("buyer-a", initial.checkoutId)
+            assertEquals("producer-b", first.producerId)
+            assertEquals(first.id, cart.checkout("buyer-a", initial.checkoutId).id)
+            assertEquals(3, cart.observeByOwner("buyer-a").first().items.size)
+            val orders = RoomOrderRepository(database)
+            assertEquals(1, orders.observeByOwner("buyer-a").first().size)
+            cart.changeQuantity("buyer-a", Product.Ceramic.name, -1)
+            cart.checkout("buyer-a", cart.observeByOwner("buyer-a").first().checkoutId)
+            assertEquals(setOf("producer-a", "producer-b"), orders.observeByOwner("buyer-a").first().map { it.producerId }.toSet())
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
+    fun checkoutRollsBackTheOrderIfWritingItsEventFails() = runBlocking {
+        val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        try {
+            val cart = RoomCartRepository(database)
+            database.productDao().upsert(Product.Alpaca.toEntity().copy(ownerId = "producer-a"))
+            cart.changeQuantity("buyer-a", Product.Alpaca.name, 1)
             val initial = cart.observeByOwner("buyer-a").first()
             database.openHelper.writableDatabase.execSQL("""
-                CREATE TRIGGER block_cart_clear BEFORE DELETE ON cart_items
+                CREATE TRIGGER block_order_event BEFORE INSERT ON order_events
                 BEGIN
                     SELECT RAISE(ABORT, 'checkout rollback test');
                 END

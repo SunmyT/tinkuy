@@ -51,6 +51,7 @@ import com.proyecto.myapplicationtinkuy.ui.components.Page
 import com.proyecto.myapplicationtinkuy.ui.components.Header
 import com.proyecto.myapplicationtinkuy.ui.order.OrderFilter
 import com.proyecto.myapplicationtinkuy.model.order.ShopOrderItem
+import com.proyecto.myapplicationtinkuy.model.order.formatCents
 import com.proyecto.myapplicationtinkuy.ui.order.OrdersScreen
 import com.proyecto.myapplicationtinkuy.ui.order.TrackingScreen
 import com.proyecto.myapplicationtinkuy.ui.screens.CatalogScreen
@@ -74,27 +75,37 @@ import com.proyecto.myapplicationtinkuy.ui.products.ProductViewModel
 internal fun Cart(
     go: (Screen) -> Unit,
     items: List<ShopOrderItem>,
-    changeQuantity: (Product, Int) -> Unit,
+    changeQuantity: (String, Int) -> Unit,
     isSaving: Boolean,
     orderError: String?,
+    blockedProducerGroups: Int,
+    canConfirm: Boolean,
     onConfirm: () -> Unit
 ) = Page(Screen.Cart, go) {
     Column(Modifier.fillMaxSize()) {
         Header("Carrito") { go(Screen.Home) }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             items.forEach { item ->
-                CartLine(item, !isSaving, { changeQuantity(item.product, -1) }, { changeQuantity(item.product, 1) })
+                CartLine(item, !isSaving, { changeQuantity(item.productId, -1) }, { changeQuantity(item.productId, 1) })
                 HorizontalDivider(color = Line)
             }
         }
-        val total = items.sumOf { it.subtotal }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 35.dp), horizontalArrangement = Arrangement.SpaceBetween) { Text("Total", fontSize = 23.sp); Text(soles(total), fontSize = 23.sp) }
+        val total = items.sumOf { it.quantity.toLong() * it.unitPriceCents }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 35.dp), horizontalArrangement = Arrangement.SpaceBetween) { Text("Total", fontSize = 23.sp); Text(formatCents(total), fontSize = 23.sp) }
         Spacer(Modifier.height(24.dp))
+        if (blockedProducerGroups > 0) {
+            Text(
+                if (canConfirm) "Solo se enviarán los pedidos con una línea por productor. Los demás productos seguirán en el carrito."
+                else "Estos grupos tienen varias líneas por productor. Esta versión solo confirma una línea por pedido. Tus productos seguirán en el carrito.",
+                modifier = Modifier.padding(horizontal = 23.dp, vertical = 8.dp),
+                color = Muted
+            )
+        }
         OrderFeedback(orderError)
         BlackButton(
             if (isSaving) "Guardando…" else "Confirmar",
             Modifier.fillMaxWidth().padding(horizontal = 23.dp),
-            enabled = !isSaving,
+            enabled = !isSaving && canConfirm,
             action = onConfirm
         )
         Spacer(Modifier.height(18.dp))
@@ -119,7 +130,7 @@ internal fun EmptyCart(go: (Screen) -> Unit) = Page(Screen.Cart, go) {
 
 @Composable
 internal fun OrderDone(go: (Screen) -> Unit) = Page(Screen.OrderDone, go) {
-    Success("Pedido registrado", "Tu pedido pendiente se guardó en este dispositivo.", "Ver mis pedidos") {
+    Success("Pedido registrado", "La solicitud se guardó en este dispositivo. Las líneas se retiran del carrito tras la confirmación.", "Ver mis pedidos") {
         go(Screen.Orders)
     }
 }
@@ -129,23 +140,71 @@ internal fun Profile(
     go: (Screen) -> Unit,
     name: String,
     email: String,
-    onLogout: () -> Unit
+    onLogout: () -> Unit,
+    photoPath: String? = null,
+    producerMode: Boolean,
+    onModeChange: (Boolean) -> Unit
 ) = Page(Screen.Profile, go) {
+    var confirmingMode by rememberSaveable { mutableStateOf(false) }
+    var modeMessage by rememberSaveable { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
-        Spacer(Modifier.height(32.dp)); Avatar(Modifier.size(106.dp)); Spacer(Modifier.height(9.dp)); Text(name, fontSize = 18.sp, fontWeight = FontWeight.Bold); Text(email, color = Muted, fontSize = 14.sp); Spacer(Modifier.height(14.dp))
-        Menu("♙", "Mi cuenta") { go(Screen.Account) }; Menu("▤", "Mis pedidos") { go(Screen.Orders) }; Menu("≡", "Historial Comercial") { go(Screen.History) }; Menu("♟", "Notificaciones") { go(Screen.Notifications) }; Menu("⚙", "Configuración") { go(Screen.Settings) }; Menu("♧", "Ayuda") { go(Screen.Help) }
+        Spacer(Modifier.height(32.dp)); Avatar(Modifier.size(106.dp), photoPath = photoPath); Spacer(Modifier.height(9.dp)); Text(name, fontSize = 18.sp, fontWeight = FontWeight.Bold); Text(email, color = Muted, fontSize = 14.sp); Spacer(Modifier.height(14.dp))
+        Menu("♙", "Mi cuenta") { go(Screen.Account) }
+        if (producerMode) {
+            Menu("◇", "Mis productos") { go(Screen.ManageProducts) }
+            Menu("▤", "Pedidos recibidos") { go(Screen.Orders) }
+            Menu("≡", "Solicitudes recibidas") { go(Screen.ProducerQuotes) }
+        } else {
+            Menu("♡", "Favoritos") { go(Screen.Favorites) }
+            Menu("▤", "Mis pedidos") { go(Screen.Orders) }
+        }
+        Menu("≡", "Historial Comercial") { go(Screen.History) }
+        Menu("♟", "Notificaciones") { go(Screen.Notifications) }
+        Menu("⚙", "Configuración") { go(Screen.Settings) }
+        Menu("♧", "Ayuda") { go(Screen.Help) }
         Spacer(Modifier.height(24.dp))
-        Row(Modifier.fillMaxWidth().padding(horizontal = 33.dp).clip(RoundedCornerShape(7.dp)).background(Color(0xFFFAFAFA)).padding(12.dp), verticalAlignment = Alignment.CenterVertically) { Text("✿", fontSize = 30.sp); Column(Modifier.padding(start = 10.dp)) { Text("¿También produces artesanías?", fontSize = 11.sp); Text("Solicita la habilitación de tu perfil comercial\nComenzar solicitud ›", fontSize = 9.sp, color = Color(0xFF555555)) } }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 33.dp).clip(RoundedCornerShape(7.dp))
+            .background(Color(0xFFFAFAFA)).clickable { confirmingMode = true }.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text("✿", fontSize = 30.sp)
+            Column(Modifier.padding(start = 10.dp)) {
+                Text(if (producerMode) "Modo productor" else "¿Eres productor?", fontSize = 13.sp)
+                Text(if (producerMode) "Volver al modo comprador" else "Activar modo productor", color = Muted)
+            }
+        }
+        modeMessage?.let { Text(it, Modifier.padding(horizontal = 33.dp, vertical = 8.dp), color = Accent) }
         Text("⇥ Log Out", Modifier.fillMaxWidth().padding(35.dp, 20.dp).clickable { onLogout() }, color = Color.Red, fontSize = 16.sp)
     }
+    if (confirmingMode) AlertDialog(
+        onDismissRequest = { confirmingMode = false },
+        title = { Text(if (producerMode) "Volver al modo comprador" else "Activar modo productor") },
+        text = {
+            Text(if (producerMode) "Tus productos y ventas se conservarán en la misma cuenta."
+            else "Con esta misma cuenta podrás publicar productos, responder cotizaciones y gestionar ventas.")
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                confirmingMode = false
+                modeMessage = if (producerMode) "Volviste al modo comprador." else "Modo productor activado correctamente."
+                onModeChange(!producerMode)
+            }) { Text("Confirmar") }
+        },
+        dismissButton = { TextButton(onClick = { confirmingMode = false }) { Text("Cancelar") } }
+    )
 }
 
 @Composable
-internal fun History(go: (Screen) -> Unit) = Page(Screen.History, go) {
+internal fun History(go: (Screen) -> Unit, producerMode: Boolean) = Page(Screen.History, go) {
     Column(Modifier.fillMaxSize()) {
         Header("Historial comercial") { go(Screen.Profile) }
         Text("Aquí encontrarás las operaciones comerciales\nen las que participas.", Modifier.padding(26.dp, 23.dp), color = Color(0xFF616161), fontSize = 14.sp, lineHeight = 26.sp)
-        Menu("♙", "Solicitudes de cotización", 30.dp) { go(Screen.Requests) }; Menu("▤", "Propuestas recibidas", 30.dp) { go(Screen.Proposals) }; Menu("⚙", "Pedidos", 30.dp) { go(Screen.Orders) }
+        if (producerMode) {
+            Menu("♙", "Solicitudes recibidas y propuestas enviadas", 30.dp) { go(Screen.ProducerQuotes) }
+        } else {
+            Menu("♙", "Solicitudes de cotización", 30.dp) { go(Screen.Requests) }
+            Menu("▤", "Propuestas recibidas", 30.dp) { go(Screen.Proposals) }
+        }
+        Menu("⚙", if (producerMode) "Pedidos recibidos" else "Pedidos realizados", 30.dp) { go(Screen.Orders) }
     }
 }
 
@@ -166,7 +225,6 @@ internal fun Help(go: (Screen) -> Unit) = Page(Screen.Help, go) {
         HelpLine("⌁", "Revisa tu conexión", "Iniciar sesión requiere internet.")
         HelpLine("↔", "Consulta tus datos locales", "Puedes abrir los pedidos y las cotizaciones guardados sin conexión.")
         HelpLine("⟳", "Reinicia la aplicación", "Ciérrala y vuelve a abrirla.")
-        Spacer(Modifier.height(72.dp)); Text("¿Sigue el problema? Escríbenos y te ayudamos con\ntu cuenta, tus pedidos o la aplicación.", Modifier.padding(horizontal = 36.dp), fontSize = 12.sp); Spacer(Modifier.height(15.dp)); BlackButton("Contactar a soporte", Modifier.fillMaxWidth().padding(horizontal = 41.dp)) {}
     }
 }
 
@@ -310,10 +368,10 @@ private fun OrderFeedback(error: String?) {
 @Composable
 private fun CartLine(item: ShopOrderItem, enabled: Boolean, down: () -> Unit, up: () -> Unit) {
     Row(Modifier.fillMaxWidth().height(113.dp), verticalAlignment = Alignment.CenterVertically) {
-        Thumb(item.product, Modifier.size(86.dp))
+        if (item.product.name == item.productId) Thumb(item.product, Modifier.size(86.dp))
         Column(Modifier.padding(start = 16.dp).weight(1f)) {
-            Text(item.product.title, fontSize = 14.sp)
-            Text(soles(item.unitPrice), fontSize = 13.sp, color = Muted)
+            Text(item.productName, fontSize = 14.sp)
+            Text(formatCents(item.unitPriceCents), fontSize = 13.sp, color = Muted)
         }
         Row(Modifier.padding(end = 17.dp), verticalAlignment = Alignment.CenterVertically) {
             CountButton("−", enabled, down)

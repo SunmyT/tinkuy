@@ -42,11 +42,11 @@ internal class RoomBuyerRepository(
                 names = if (nameChanged) normalized.name else existing?.names ?: normalized.names,
                 surnames = if (nameChanged) "" else existing?.surnames ?: normalized.surnames,
                 email = existing?.email ?: normalized.email,
-                photoPath = existing?.photoPath ?: normalized.photoPath,
+                photoPath = normalized.photoPath ?: existing?.photoPath,
                 createdAt = existing?.createdAt,
                 updatedAt = existing?.updatedAt
             )
-            if (existing != null && !nameChanged && edited.phone == existing.phone) {
+            if (existing != null && !nameChanged && edited.phone == existing.phone && edited.photoPath == existing.photoPath) {
                 edited.copy(syncStatus = existing.syncStatus, revision = existing.revision)
             } else {
                 edited.pending()

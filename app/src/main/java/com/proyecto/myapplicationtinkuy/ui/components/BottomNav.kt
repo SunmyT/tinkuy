@@ -20,6 +20,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.proyecto.myapplicationtinkuy.Screen
+import com.proyecto.myapplicationtinkuy.LocalProducerMode
 import com.proyecto.myapplicationtinkuy.AppIcon
 import com.proyecto.myapplicationtinkuy.TinkuyIcon
 import com.proyecto.myapplicationtinkuy.ui.theme.*
@@ -32,7 +33,8 @@ internal fun BottomNav(
     val choices = listOf(
         Triple(Screen.Home, "Inicio", AppIcon.Home),
         Triple(Screen.Catalog, "Catálogo", AppIcon.Search),
-        Triple(Screen.Cart, "Carrito", AppIcon.Cart),
+        if (LocalProducerMode.current) Triple(Screen.Orders, "Ventas", AppIcon.Package)
+        else Triple(Screen.Cart, "Carrito", AppIcon.Cart),
         Triple(Screen.Profile, "Perfil", AppIcon.Profile)
     )
 
@@ -58,7 +60,8 @@ internal fun BottomNav(
                     Screen.Cart,
                     Screen.OrderDone
                 )
-                else -> screen in listOf(
+                Screen.Orders -> screen in listOf(Screen.Orders, Screen.Tracking)
+                else -> (!LocalProducerMode.current && screen in listOf(Screen.Orders, Screen.Tracking)) || screen in listOf(
                     Screen.Profile,
                     Screen.Account,
                     Screen.History,
@@ -67,8 +70,8 @@ internal fun BottomNav(
                     Screen.Help,
                     Screen.Sync,
                     Screen.About,
-                    Screen.Orders,
-                    Screen.Tracking,
+                    Screen.ManageProducts,
+                    Screen.ProducerQuotes,
                     Screen.Requests,
                     Screen.Proposals
                 )

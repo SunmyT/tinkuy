@@ -1,6 +1,7 @@
 
 package com.proyecto.myapplicationtinkuy.ui.screens
 
+import com.proyecto.myapplicationtinkuy.model.catalog.CatalogProduct
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -27,7 +28,6 @@ import androidx.compose.ui.unit.sp
 import com.proyecto.myapplicationtinkuy.AppIcon
 import com.proyecto.myapplicationtinkuy.ProducerImages
 import com.proyecto.myapplicationtinkuy.ui.components.BlackButton
-import com.proyecto.myapplicationtinkuy.Product
 import com.proyecto.myapplicationtinkuy.Screen
 import com.proyecto.myapplicationtinkuy.TinkuyIcon
 import com.proyecto.myapplicationtinkuy.ui.components.Avatar
@@ -41,7 +41,8 @@ import com.proyecto.myapplicationtinkuy.ui.theme.TinkuyGreen
 
 @Composable
 internal fun DetailScreen(
-    product: Product,
+    product: CatalogProduct,
+    canTrade: Boolean,
     go: (Screen) -> Unit,
     back: () -> Unit,
     isFavorite: Boolean,
@@ -88,7 +89,7 @@ internal fun DetailScreen(
                     )
                 }
 
-                IconButton(
+                if (!com.proyecto.myapplicationtinkuy.LocalProducerMode.current) IconButton(
                     onClick = onToggleFavorite,
                     enabled = canToggleFavorite,
                     modifier = Modifier
@@ -106,7 +107,7 @@ internal fun DetailScreen(
                 }
 
                 Text(
-                    text = "Foto referencial",
+                    text = if (product.hasIdentifiedOwner) "" else "Foto referencial",
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(12.dp)
@@ -144,24 +145,14 @@ internal fun DetailScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = product.title,
+                        text = product.name,
                         modifier = Modifier.weight(1f),
                         fontSize = 19.sp,
                         color = Ink,
                         fontWeight = FontWeight.Medium
                     )
 
-                    Text(
-                        text = "★ ★ ★ ★",
-                        fontSize = 11.sp,
-                        color = Ink
-                    )
-
-                    Text(
-                        text = " (5.0)",
-                        fontSize = 10.sp,
-                        color = Muted
-                    )
+                    if (!product.hasIdentifiedOwner) Text("Producto de muestra", fontSize = 10.sp, color = Muted)
                 }
 
                 Spacer(Modifier.height(4.dp))
@@ -171,14 +162,14 @@ internal fun DetailScreen(
                     verticalAlignment = Alignment.Bottom
                 ) {
                     Text(
-                        text = product.price,
+                        text = com.proyecto.myapplicationtinkuy.model.order.formatCents(product.priceCents),
                         fontSize = 21.sp,
                         color = Ink,
                         fontWeight = FontWeight.Medium
                     )
 
                     Text(
-                        text = " por unidad",
+                        text = " por ${product.unit.ifBlank { "unidad" }}",
                         modifier = Modifier.padding(bottom = 3.dp),
                         fontSize = 10.sp,
                         color = Muted
@@ -188,7 +179,7 @@ internal fun DetailScreen(
                 Spacer(Modifier.height(15.dp))
 
                 Text(
-                    text = "Disponible: 20 unidades",
+                    text = "Disponible: ${product.stock}",
                     fontSize = 11.sp,
                     color = Ink
                 )
@@ -257,9 +248,9 @@ internal fun DetailScreen(
 
                 Spacer(Modifier.height(20.dp))
 
-                // Opiniones de compradores
+                if (!product.hasIdentifiedOwner) {
                 Text(
-                    text = "Opiniones de compradores",
+                    text = "Opiniones de muestra",
                     fontSize = 15.sp,
                     color = Ink,
                     fontWeight = FontWeight.Medium
@@ -296,6 +287,7 @@ internal fun DetailScreen(
                     name = "Pedro García",
                     comment = "Buen producto y buena presentación."
                 )
+                }
 
                 if (actionError != null) {
                     Text(actionError, color = androidx.compose.material3.MaterialTheme.colorScheme.error)
@@ -304,8 +296,7 @@ internal fun DetailScreen(
             }
         }
 
-        // Barra fija de acciones
-        Row(
+        if (!com.proyecto.myapplicationtinkuy.LocalProducerMode.current) Row(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
@@ -316,9 +307,17 @@ internal fun DetailScreen(
                 ),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            if (!canTrade) {
+                Text(
+                    if (product.hasIdentifiedOwner) "Este producto no está disponible para comprar desde esta cuenta."
+                    else "Producto de muestra: no admite compras ni cotizaciones.",
+                    color = Muted, fontSize = 12.sp
+                )
+            } else {
             BlackButton(
                 label = "Cotizar",
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f),
+                enabled = canTrade
             ) {
                 go(Screen.Quote)
             }
@@ -326,9 +325,10 @@ internal fun DetailScreen(
             BlackButton(
                 label = if (cartBusy) "Guardando…" else "Agregar",
                 modifier = Modifier.weight(1f),
-                enabled = !cartBusy,
+                enabled = canTrade && !cartBusy,
                 action = add
             )
+            }
         }
     }
 }

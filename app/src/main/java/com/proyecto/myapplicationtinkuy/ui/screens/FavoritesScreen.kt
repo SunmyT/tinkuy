@@ -1,5 +1,6 @@
 package com.proyecto.myapplicationtinkuy.ui.screens
 
+import com.proyecto.myapplicationtinkuy.model.catalog.CatalogProduct
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,7 +15,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.proyecto.myapplicationtinkuy.AppIcon
-import com.proyecto.myapplicationtinkuy.Product
 import com.proyecto.myapplicationtinkuy.Screen
 import com.proyecto.myapplicationtinkuy.TinkuyIcon
 import com.proyecto.myapplicationtinkuy.ui.components.BlackButton
@@ -27,8 +27,8 @@ import com.proyecto.myapplicationtinkuy.ui.theme.TinkuyGreen
 @Composable
 internal fun FavoritesScreen(
     go: (Screen) -> Unit,
-    products: List<Product>,
-    openProduct: (Product) -> Unit,
+    products: List<CatalogProduct>,
+    openProduct: (CatalogProduct) -> Unit,
     loadMessage: String? = null
 ) = Page(Screen.Favorites, go) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {

@@ -28,7 +28,7 @@ import androidx.compose.ui.unit.dp
 import com.proyecto.myapplicationtinkuy.AppIcon
 import com.proyecto.myapplicationtinkuy.TinkuyIcon
 import com.proyecto.myapplicationtinkuy.Product
-import com.proyecto.myapplicationtinkuy.soles
+import com.proyecto.myapplicationtinkuy.model.order.formatCents
 import com.proyecto.myapplicationtinkuy.model.order.OrderStatus
 import com.proyecto.myapplicationtinkuy.model.order.ShopOrderItem
 import com.proyecto.myapplicationtinkuy.ui.order.label
@@ -157,7 +157,7 @@ internal fun TrackingItem(item: ShopOrderItem) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Thumb(
+        if (item.product.name == item.productId) Thumb(
             item.product,
             Modifier
                 .size(54.dp)
@@ -180,7 +180,7 @@ internal fun TrackingItem(item: ShopOrderItem) {
         }
 
         Text(
-            soles(item.subtotal),
+            formatCents(item.subtotalCents),
             color = Ink,
             style = MaterialTheme.typography.labelLarge
         )
@@ -190,7 +190,7 @@ internal fun TrackingItem(item: ShopOrderItem) {
 @Composable
 internal fun OrderAmount(
     label: String,
-    amount: Int,
+    amount: Long,
     emphasized: Boolean = false
 ) {
     val color = if (emphasized) Ink else Muted
@@ -205,6 +205,6 @@ internal fun OrderAmount(
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Text(label, color = color, style = style)
-        Text(soles(amount), color = color, style = style)
+        Text(formatCents(amount), color = color, style = style)
     }
 }

@@ -1,5 +1,6 @@
 package com.proyecto.myapplicationtinkuy.ui.screens
 
+import com.proyecto.myapplicationtinkuy.model.catalog.CatalogProduct
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -12,7 +13,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.proyecto.myapplicationtinkuy.Product
 import com.proyecto.myapplicationtinkuy.Product.Alpaca
 import com.proyecto.myapplicationtinkuy.Screen
 import com.proyecto.myapplicationtinkuy.TinkuyIcon
@@ -32,9 +32,10 @@ import androidx.compose.ui.draw.clip
 
 @Composable
 internal fun ProducerScreen(
-    product: Product,
+    product: CatalogProduct,
     go: (Screen) -> Unit,
-    openProduct: (Product) -> Unit
+    openProduct: (CatalogProduct) -> Unit,
+    products: List<CatalogProduct>
 ) {
     Page(Screen.Producer, go) {
         Column(
@@ -74,6 +75,7 @@ internal fun ProducerScreen(
                 Text(product.producer, fontSize = 23.sp)
                 Text(product.region, fontSize = 11.sp, color = Muted)
 
+                if (!product.hasIdentifiedOwner) {
                 Row {
                     Text("4.0", fontSize = 22.sp)
                     Text(" | ", fontSize = 22.sp)
@@ -84,10 +86,11 @@ internal fun ProducerScreen(
                     )
                 }
 
-                Text("(122 ratings)", color = Muted, fontSize = 14.sp)
+                Text("Valoración de muestra", color = Muted, fontSize = 14.sp)
+                }
                 Spacer(Modifier.height(17.dp))
 
-                if (product.producer == Alpaca.producer) {
+                if (!product.hasIdentifiedOwner && product.producer == Alpaca.producer) {
                     Text(
                         "Asociación de 18 mujeres tejedoras que preservan técnicas ancestrales y trabajan con fibra natural de alpaca.",
                         Modifier.padding(horizontal = 24.dp),
@@ -100,13 +103,10 @@ internal fun ProducerScreen(
 
             Spacer(Modifier.height(19.dp))
 
-            Tabs(
-                listOf("Productos", "Opiniones", "Acerca de"),
-                0
-            )
+            Text("Productos", Modifier.padding(horizontal = 18.dp), fontSize = 16.sp)
 
             Grid(
-                Product.entries.filter { it.producer == product.producer },
+                products.filter { it.ownerId == product.ownerId && (product.hasIdentifiedOwner || it.producer == product.producer) },
                 openProduct,
                 Modifier.padding(18.dp)
             )

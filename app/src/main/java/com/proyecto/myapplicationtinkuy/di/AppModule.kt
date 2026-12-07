@@ -1,6 +1,9 @@
 package com.proyecto.myapplicationtinkuy.di
 
 import android.content.Context
+import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseOptions
+import com.proyecto.myapplicationtinkuy.BuildConfig
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.storage.FirebaseStorage
@@ -13,6 +16,9 @@ import com.proyecto.myapplicationtinkuy.data.repository.RoomBuyerRepository
 import com.proyecto.myapplicationtinkuy.sync.ProfileSync
 import com.proyecto.myapplicationtinkuy.sync.SyncParticipant
 import com.proyecto.myapplicationtinkuy.sync.SyncScheduler
+import com.proyecto.myapplicationtinkuy.sync.SunmySync
+import com.proyecto.myapplicationtinkuy.sync.CatalogSync
+import com.proyecto.myapplicationtinkuy.sync.OrderSync
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -28,10 +34,26 @@ internal object AppModule {
     fun database(@ApplicationContext context: Context): AppDatabase = AppDatabase.get(context)
 
     @Provides @Singleton
-    fun firebaseAuth(): FirebaseAuth = FirebaseAuth.getInstance()
+    fun firebaseApp(@ApplicationContext context: Context): FirebaseApp =
+        if (!BuildConfig.FIREBASE_EMULATORS) FirebaseApp.getInstance()
+        else FirebaseApp.initializeApp(
+            context,
+            FirebaseOptions.Builder().setProjectId("demo-tinkuy-integration")
+                .setApplicationId("1:1234567890:android:demo")
+                .setApiKey("demo-only")
+                .build(),
+            "tinkuy-emulator"
+        )
 
     @Provides @Singleton
-    fun firestore(): FirebaseFirestore = FirebaseFirestore.getInstance()
+    fun firebaseAuth(app: FirebaseApp): FirebaseAuth = FirebaseAuth.getInstance(app).apply {
+        if (BuildConfig.FIREBASE_EMULATORS) useEmulator("10.0.2.2", 9099)
+    }
+
+    @Provides @Singleton
+    fun firestore(app: FirebaseApp): FirebaseFirestore = FirebaseFirestore.getInstance(app).apply {
+        if (BuildConfig.FIREBASE_EMULATORS) useEmulator("10.0.2.2", 8080)
+    }
 
     @Provides @Singleton
     fun storage(): FirebaseStorage = FirebaseStorage.getInstance()
@@ -49,6 +71,16 @@ internal object AppModule {
     @Provides @IntoSet
     fun profileSync(sync: ProfileSync): SyncParticipant = sync
 
+    @Provides @IntoSet
+    fun sunmySync(sync: SunmySync): SyncParticipant = sync
+
+    @Provides @IntoSet
+    fun catalogSync(sync: CatalogSync): SyncParticipant = sync
+
+    @Provides @IntoSet
+    fun orderSync(sync: OrderSync): SyncParticipant = sync
+
     @Provides @Singleton
-    fun marketplace(database: AppDatabase, buyer: BuyerRepository) = MarketplaceRepositories(database, buyer)
+    fun marketplace(database: AppDatabase, buyer: BuyerRepository, scheduler: SyncScheduler) =
+        MarketplaceRepositories(database, buyer, scheduler::enqueue)
 }

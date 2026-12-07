@@ -17,7 +17,9 @@ internal fun ProductEntity.toCatalogProduct() = CatalogProduct(
     imagePath = imagePath,
     isActive = isActive,
     producer = producer,
-    region = region
+    region = region,
+    syncStatus = syncStatus,
+    lastSyncError = lastSyncError
 )
 
 internal fun CategoryEntity.toCatalogCategory() = CatalogCategory(

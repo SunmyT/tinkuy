@@ -11,6 +11,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.room.Room
+import com.proyecto.myapplicationtinkuy.data.mapper.toEntity
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.proyecto.myapplicationtinkuy.data.MarketplaceRepositories
@@ -45,6 +46,8 @@ class MarketplacePersistenceTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         val repositories = MarketplaceRepositories(database)
+        val productId = java.util.UUID.randomUUID().toString()
+        runBlocking { database.productDao().upsert(Product.Coffee.toEntity().copy(id = productId, ownerId = "producer-a")) }
         val auth = AuthViewModel(SignedInTestAccount(), repositories.buyer)
         compose.setContent {
             MyApplicationTinkuyTheme(darkTheme = false) { TinkuyApp(repositories, auth) }
@@ -70,6 +73,7 @@ class MarketplacePersistenceTest {
         compose.onNodeWithText("Guardar cambios").performScrollTo().performClick()
         waitFor(hasText("Tus cambios se guardaron en este dispositivo."))
 
+        runBlocking { repositories.cart.changeQuantity(OWNER, productId, 1) }
         compose.onNodeWithContentDescription("Carrito").performClick()
         waitFor(hasText("Confirmar"))
         compose.onNodeWithText("Confirmar").performClick()
@@ -79,10 +83,10 @@ class MarketplacePersistenceTest {
         waitFor(hasText("Pedido #" + savedOrder.code))
 
         runBlocking {
-            assertEquals(setOf(Product.Coffee.name), repositories.buyer.observeFavoriteIds(OWNER).first())
+            assertEquals(setOf(productId), repositories.buyer.observeFavoriteIds(OWNER).first())
             assertEquals(1, repositories.quotes.observeByOwner(OWNER).first().single().quantity)
             assertEquals("Rosa Quispe", repositories.buyer.observeProfile(OWNER).first()?.name)
-            assertEquals(0, repositories.cart.observeByOwner(OWNER).first().items.size)
+            assertEquals(1, repositories.cart.observeByOwner(OWNER).first().items.size)
         }
     }
 

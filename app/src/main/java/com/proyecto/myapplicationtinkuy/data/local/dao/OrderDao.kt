@@ -6,6 +6,7 @@ import androidx.room.Insert
 import androidx.room.Query
 import androidx.room.Relation
 import androidx.room.Transaction
+import androidx.room.Upsert
 import com.proyecto.myapplicationtinkuy.data.local.entity.OrderEntity
 import com.proyecto.myapplicationtinkuy.data.local.entity.OrderEventEntity
 import com.proyecto.myapplicationtinkuy.data.local.entity.OrderItemEntity
@@ -24,6 +25,10 @@ interface OrderDao {
     fun observeByBuyer(buyerId: String): Flow<List<OrderWithItems>>
 
     @Transaction
+    @Query("SELECT * FROM orders WHERE buyer_id = :uid OR producer_id = :uid ORDER BY created_epoch_day DESC, rowid DESC")
+    fun observeByParticipant(uid: String): Flow<List<OrderWithItems>>
+
+    @Transaction
     @Query("SELECT * FROM orders WHERE buyer_id = :buyerId AND source_type = :sourceType AND source_id = :sourceId")
     suspend fun findBySource(buyerId: String, sourceType: String, sourceId: String): OrderWithItems?
 
@@ -34,10 +39,13 @@ interface OrderDao {
     @Query("SELECT * FROM order_events WHERE order_id = :orderId ORDER BY created_at, rowid")
     fun observeEvents(orderId: String): Flow<List<OrderEventEntity>>
 
+    @Query("SELECT e.* FROM order_events e JOIN orders o ON o.id = e.order_id WHERE e.order_id = :orderId AND (o.buyer_id = :uid OR o.producer_id = :uid) ORDER BY e.created_at, e.rowid")
+    fun observeParticipantEvents(uid: String, orderId: String): Flow<List<OrderEventEntity>>
+
     @Insert
     suspend fun insertEvent(event: OrderEventEntity)
 
-    @Query("UPDATE orders SET status = :status, sync_status = :syncStatus WHERE id = :orderId")
+    @Query("UPDATE orders SET status = :status, sync_status = :syncStatus, last_sync_error = NULL WHERE id = :orderId")
     suspend fun updateStatus(orderId: String, status: String, syncStatus: String)
 
     @Insert
@@ -45,4 +53,17 @@ interface OrderDao {
 
     @Insert
     suspend fun insertItems(items: List<OrderItemEntity>)
+
+    @Transaction
+    @Query("SELECT * FROM orders WHERE (buyer_id = :uid OR producer_id = :uid) AND sync_status != 'SYNCED'")
+    suspend fun pending(uid: String): List<OrderWithItems>
+
+    @Query("SELECT * FROM order_events WHERE order_id = :orderId ORDER BY created_at, rowid")
+    suspend fun eventHistory(orderId: String): List<OrderEventEntity>
+
+    @Upsert
+    suspend fun saveOrder(order: OrderEntity)
+
+    @Upsert
+    suspend fun insertRemoteEvents(events: List<OrderEventEntity>)
 }

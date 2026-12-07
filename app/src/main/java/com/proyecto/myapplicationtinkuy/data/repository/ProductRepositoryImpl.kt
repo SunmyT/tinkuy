@@ -1,8 +1,9 @@
-﻿package com.proyecto.myapplicationtinkuy.data.repository
+package com.proyecto.myapplicationtinkuy.data.repository
 
 import com.proyecto.myapplicationtinkuy.data.local.dao.CategoryDao
 import com.proyecto.myapplicationtinkuy.data.local.dao.ProductDao
 import com.proyecto.myapplicationtinkuy.data.local.entity.ProductEntity
+import com.proyecto.myapplicationtinkuy.data.mapper.UNASSIGNED_OWNER
 import com.proyecto.myapplicationtinkuy.data.mapper.seedCategories
 import com.proyecto.myapplicationtinkuy.data.mapper.seedProducts
 import com.proyecto.myapplicationtinkuy.data.mapper.toCatalogCategory
@@ -14,7 +15,8 @@ import java.util.UUID
 
 class ProductRepositoryImpl(
     private val dao: ProductDao,
-    private val categoryDao: CategoryDao
+    private val categoryDao: CategoryDao,
+    private val schedule: (String) -> Unit = {}
 ) : ProductRepository {
 
     override fun observeAll(): Flow<List<ProductEntity>> = dao.observeAll()
@@ -29,21 +31,34 @@ class ProductRepositoryImpl(
     override suspend fun create(draft: ProductDraft): String {
         requireValid(draft)
         val id = UUID.randomUUID().toString()
-        dao.upsert(draft.toEntity(id = id, isActive = true))
+        dao.upsert(draft.toEntity(id = id, isActive = true).copy(
+            syncStatus = "PENDING_CREATE", writeRevision = UUID.randomUUID().toString()
+        ))
+        schedule(draft.ownerId)
         return id
     }
 
     override suspend fun update(id: String, draft: ProductDraft) {
         requireValid(draft)
         val current = requireNotNull(dao.getById(id)) { "El producto no existe." }
-        dao.upsert(draft.toEntity(id = id, isActive = current.isActive))
+        require(current.ownerId == draft.ownerId) { "Solo el propietario puede editar el producto." }
+        require(dao.editOwned(id, draft.ownerId, draft.name.trim(), draft.description.trim(), draft.categoryId,
+            draft.priceCents, draft.stock, draft.unit.trim(), draft.imagePath, draft.producer, draft.region,
+            UUID.randomUUID().toString()) == 1)
+        schedule(draft.ownerId)
     }
 
-    override suspend fun deactivate(id: String) {
-        require(dao.setActive(id, false) > 0) { "El producto no existe." }
+    override suspend fun deactivate(id: String, ownerId: String) {
+        val current = requireNotNull(dao.getById(id)) { "El producto no existe." }
+        require(ownerId.isNotBlank() && ownerId != UNASSIGNED_OWNER && current.ownerId == ownerId) {
+            "Solo el propietario puede desactivar el producto."
+        }
+        require(dao.deactivateOwned(id, ownerId, UUID.randomUUID().toString()) == 1)
+        schedule(ownerId)
     }
 
     private fun requireValid(draft: ProductDraft) {
+        require(draft.ownerId != UNASSIGNED_OWNER)
         draft.validationError()?.let { throw IllegalArgumentException(it) }
     }
 

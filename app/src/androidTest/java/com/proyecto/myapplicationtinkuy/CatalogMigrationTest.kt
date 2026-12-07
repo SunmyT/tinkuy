@@ -123,6 +123,7 @@ class CatalogMigrationTest {
             openLegacyDatabase(legacyName).use { migrated ->
                 migrateCatalogToV9(migrated)
                 migrateProductContractToV10(migrated)
+                com.proyecto.myapplicationtinkuy.data.local.migration.migrateProductSyncToV13(migrated)
                 for (table in listOf("products", "categories")) {
                     assertEquals("Columnas de $table", describeColumns(expected, table), describeColumns(migrated, table))
                     assertEquals("Índices de $table", describeIndices(expected, table), describeIndices(migrated, table))

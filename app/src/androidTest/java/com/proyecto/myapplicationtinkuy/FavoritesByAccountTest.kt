@@ -55,7 +55,7 @@ class FavoritesByAccountTest {
             val id = products.create(draft)
             buyers.setFavorite("buyer-a", id, true)
 
-            products.deactivate(id)
+            products.deactivate(id, "owner-1")
 
             val catalog = products.observeActive().first().map { it.toCatalogProduct() }
             val saved = buyers.observeFavoriteIds("buyer-a").first()
