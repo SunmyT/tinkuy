@@ -8,15 +8,19 @@ import androidx.room.PrimaryKey
 
 @Entity(
     tableName = "orders",
-    indices = [Index(value = ["owner_id", "request_id"], unique = true)]
+    indices = [Index(value = ["buyer_id", "source_type", "source_id"], unique = true)]
 )
 data class OrderEntity(
-    @PrimaryKey val id: Int,
-    @ColumnInfo(name = "owner_id") val ownerId: String,
-    @ColumnInfo(name = "request_id") val requestId: String,
+    @PrimaryKey val id: String,
+    @ColumnInfo(name = "buyer_id") val buyerId: String,
+    @ColumnInfo(name = "producer_id") val producerId: String,
+    @ColumnInfo(name = "source_type") val sourceType: String,
+    @ColumnInfo(name = "source_id") val sourceId: String,
     @ColumnInfo(name = "created_epoch_day") val createdEpochDay: Long,
     val status: String,
-    val shipping: Int
+    @ColumnInfo(name = "shipping_cents") val shippingCents: Long,
+    // Estado técnico de sincronización con Firestore; separado del estado comercial (status).
+    @ColumnInfo(name = "sync_status") val syncStatus: String
 )
 
 @Entity(
@@ -30,9 +34,30 @@ data class OrderEntity(
     )]
 )
 data class OrderItemEntity(
-    @ColumnInfo(name = "order_id") val orderId: Int,
+    @ColumnInfo(name = "order_id") val orderId: String,
     val position: Int,
     @ColumnInfo(name = "product_id") val productId: String,
     val quantity: Int,
-    @ColumnInfo(name = "unit_price") val unitPrice: Int
+    @ColumnInfo(name = "product_name") val productName: String,
+    @ColumnInfo(name = "unit_price_cents") val unitPriceCents: Long
+)
+
+/** Historial de estados: quién cambió el pedido, cuándo y de qué estado a cuál. */
+@Entity(
+    tableName = "order_events",
+    foreignKeys = [ForeignKey(
+        entity = OrderEntity::class,
+        parentColumns = ["id"],
+        childColumns = ["order_id"],
+        onDelete = ForeignKey.CASCADE
+    )],
+    indices = [Index(value = ["order_id"])]
+)
+data class OrderEventEntity(
+    @PrimaryKey val id: String,
+    @ColumnInfo(name = "order_id") val orderId: String,
+    @ColumnInfo(name = "from_status") val fromStatus: String?,
+    @ColumnInfo(name = "to_status") val toStatus: String,
+    @ColumnInfo(name = "actor_id") val actorId: String,
+    @ColumnInfo(name = "created_at") val createdAt: Long
 )

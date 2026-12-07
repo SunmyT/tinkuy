@@ -39,6 +39,9 @@ interface CartDao {
     @Query("DELETE FROM cart_items WHERE owner_id = :ownerId AND product_id = :productId")
     suspend fun deleteItem(ownerId: String, productId: String)
 
+    @Query("UPDATE cart_items SET sync_status = 'PENDING_DELETE', quantity = 0, updated_at = :updatedAt WHERE owner_id = :ownerId")
+    suspend fun markDeleted(ownerId: String, updatedAt: Long)
+
     @Query("DELETE FROM cart_items WHERE owner_id = :ownerId")
     suspend fun deleteItems(ownerId: String)
 }

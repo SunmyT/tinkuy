@@ -25,7 +25,8 @@ import com.proyecto.myapplicationtinkuy.ui.components.Page
 import com.proyecto.myapplicationtinkuy.ui.theme.Ink
 import com.proyecto.myapplicationtinkuy.ui.theme.Muted
 import com.proyecto.myapplicationtinkuy.ui.theme.TinkuyGreen
-import com.proyecto.myapplicationtinkuy.data.local.entity.ProductEntity
+import com.proyecto.myapplicationtinkuy.ui.components.CatalogStateHost
+import com.proyecto.myapplicationtinkuy.ui.products.ProductUiState
 @Composable
 internal fun HomeScreen(
     go: (Screen) -> Unit,
@@ -34,12 +35,10 @@ internal fun HomeScreen(
     query: String,
     onQueryChange: (String) -> Unit,
     openProduct: (Product) -> Unit,
-    items: List<ProductEntity>
+    state: ProductUiState,
+    onRetry: () -> Unit
 ) = Page(Screen.Home, go) {
     val focus = LocalFocusManager.current
-    val products = remember(items, category, query) {
-        category.filter(items, query).mapNotNull { it.toProduct() }
-    }
 
     Column(
         Modifier
@@ -122,19 +121,22 @@ internal fun HomeScreen(
             fontWeight = FontWeight.SemiBold
         )
 
-        if (items.isEmpty()) {
-            //
-        } else if (products.isEmpty()) {
-                EmptySearch { onQueryChange("") }
+        CatalogStateHost(state, onRetry) { items ->
+            val products = remember(items, category, query) {
+                category.filter(items, query).mapNotNull { it.toProduct() }
+            }
 
-        } else {
-            Grid(
-                products = products,
-                openProduct = { product ->
-                    focus.clearFocus()
-                    openProduct(product)
-                }
-            )
+            if (products.isEmpty()) {
+                EmptySearch { onQueryChange("") }
+            } else {
+                Grid(
+                    products = products,
+                    openProduct = { product ->
+                        focus.clearFocus()
+                        openProduct(product)
+                    }
+                )
+            }
         }
 
         Spacer(Modifier.height(4.dp))

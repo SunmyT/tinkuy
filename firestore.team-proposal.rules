@@ -1,0 +1,97 @@
+rules_version = '2';
+// Propuesta para revisión del equipo. firebase.json sigue apuntando a firestore.rules.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function owns(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    function participant(data) {
+      return signedIn() && (request.auth.uid == data.get('buyerId', '')
+        || request.auth.uid == data.get('producerId', ''));
+    }
+
+    function unchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function validAuditTime(value) {
+      return (value is timestamp && value == request.time)
+        || ((value is int || value is float)
+          && ((value >= 946684800 && value <= 4102444800)
+            || (value >= 946684800000 && value <= 4102444800000)
+            || (value >= 946684800000000 && value <= 4102444800000000)));
+    }
+
+    function validProfile(uid) {
+      let profile = request.resource.data;
+      return profile.keys().hasAll(['uid', 'names', 'surnames', 'email', 'phone', 'updatedAt'])
+        && profile.keys().hasOnly(['uid', 'names', 'surnames', 'email', 'phone', 'photoPath', 'createdAt', 'updatedAt'])
+        && profile.uid == uid
+        && profile.email is string && profile.email == request.auth.token.email
+        && profile.names is string && profile.names.size() <= 120
+        && profile.surnames is string && profile.surnames.size() <= 120
+        && profile.phone is string && profile.phone.size() <= 32
+        && (!('photoPath' in profile) || (profile.photoPath is string && profile.photoPath.size() <= 1024))
+        && (!('createdAt' in profile) || profile.createdAt is timestamp)
+        && validAuditTime(profile.updatedAt);
+    }
+
+    match /users/{uid} {
+      allow get: if owns(uid);
+      allow create: if owns(uid) && validProfile(uid)
+        && (!('createdAt' in request.resource.data) || request.resource.data.createdAt == request.time);
+      allow update: if owns(uid) && validProfile(uid) && unchanged(['uid', 'createdAt']);
+
+      match /cartItems/{itemId} {
+        allow read, delete: if owns(uid);
+        allow create: if owns(uid) && request.resource.data.get('userId', uid) == uid;
+        allow update: if owns(uid) && request.resource.data.get('userId', uid) == uid
+          && unchanged(['userId', 'id', 'productId']);
+      }
+    }
+
+    match /categories/{categoryId} {
+      allow read: if signedIn();
+    }
+
+    match /products/{productId} {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.resource.data.ownerId == request.auth.uid;
+      allow update: if signedIn() && resource.data.ownerId == request.auth.uid
+        && unchanged(['id', 'ownerId']);
+      // Se conserva el acceso descrito mientras se acuerda la política de baja.
+      allow delete: if signedIn() && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /quoteRequests/{requestId} {
+      allow read: if participant(resource.data);
+      allow create: if signedIn() && request.resource.data.buyerId == request.auth.uid;
+      allow update: if participant(resource.data)
+        && unchanged(['id', 'buyerId', 'producerId', 'productId']);
+    }
+
+    match /proposals/{proposalId} {
+      allow read: if participant(resource.data);
+      allow create: if signedIn() && request.resource.data.producerId == request.auth.uid;
+      allow update: if participant(resource.data)
+        && unchanged(['id', 'buyerId', 'producerId', 'requestId']);
+    }
+
+    match /orders/{orderId} {
+      allow read: if participant(resource.data);
+      allow create: if signedIn() && request.resource.data.buyerId == request.auth.uid;
+      allow update: if participant(resource.data)
+        && unchanged(['id', 'buyerId', 'producerId', 'sourceType', 'sourceId', 'requestId']);
+      // Cualquier contrato remoto para los eventos requiere revisión propia.
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

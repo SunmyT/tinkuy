@@ -1,0 +1,35 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function owns(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    function validProfile(uid) {
+      let profile = request.resource.data;
+      return profile.keys().hasAll(['uid', 'names', 'surnames', 'email', 'phone', 'createdAt', 'updatedAt'])
+        && profile.keys().hasOnly(['uid', 'names', 'surnames', 'email', 'phone', 'photoPath', 'createdAt', 'updatedAt'])
+        && profile.uid == uid
+        && profile.email is string && profile.email == request.auth.token.email
+        && profile.names is string && profile.names.size() <= 120
+        && profile.surnames is string && profile.surnames.size() <= 120
+        && profile.phone is string && profile.phone.size() <= 32
+        && (!('photoPath' in profile) || (profile.photoPath is string && profile.photoPath.size() <= 1024))
+        && profile.createdAt is timestamp && profile.updatedAt == request.time;
+    }
+
+    match /users/{uid} {
+      allow get: if owns(uid);
+      allow create: if owns(uid) && validProfile(uid) &&
+        request.resource.data.createdAt == request.time;
+      allow update: if owns(uid) && validProfile(uid) &&
+        request.resource.data.createdAt == resource.data.createdAt;
+    }
+
+    // Coordinar los campos, consultas y operaciones autorizadas con Ana, Sunmy y Karlita
+    // antes de habilitar categories, products, cartItems, quoteRequests, proposals u orders.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

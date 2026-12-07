@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.proyecto.myapplicationtinkuy.Screen
 import com.proyecto.myapplicationtinkuy.model.order.ShopOrder
+import com.proyecto.myapplicationtinkuy.sync.SyncStatus
 import com.proyecto.myapplicationtinkuy.ui.components.Header
 import com.proyecto.myapplicationtinkuy.ui.components.OrderAmount
 import com.proyecto.myapplicationtinkuy.ui.components.OrderBadge
@@ -56,7 +57,7 @@ internal fun TrackingScreen(
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         Text(
-                            "Pedido #" + order.id,
+                            "Pedido #" + order.code,
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -72,7 +73,8 @@ internal fun TrackingScreen(
                 }
 
                 Text(
-                    order.status.detail,
+                    if (order.syncStatus == SyncStatus.SYNCED) order.status.detail
+                    else "Pedido guardado localmente. Pendiente de validación del servidor.",
                     color = Muted,
                     style = MaterialTheme.typography.bodyMedium
                 )
@@ -95,15 +97,15 @@ internal fun TrackingScreen(
 
                 HorizontalDivider(color = Line)
 
-                OrderAmount("Subtotal", order.subtotal)
+                OrderAmount("Subtotal", order.subtotalCents)
 
-                if (order.shipping > 0) {
-                    OrderAmount("Envío", order.shipping)
+                if (order.shippingCents > 0) {
+                    OrderAmount("Envío", order.shippingCents)
                 }
 
                 OrderAmount(
                     "Total",
-                    order.total,
+                    order.totalCents,
                     emphasized = true
                 )
             }

@@ -5,15 +5,20 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.proyecto.myapplicationtinkuy.data.local.AppDatabase
 import com.proyecto.myapplicationtinkuy.data.repository.RoomOrderRepository
+import com.proyecto.myapplicationtinkuy.model.order.InvalidOrderTransitionException
+import com.proyecto.myapplicationtinkuy.model.order.OrderSourceType
 import com.proyecto.myapplicationtinkuy.model.order.OrderStatus
 import com.proyecto.myapplicationtinkuy.model.order.ShopOrderItem
+import com.proyecto.myapplicationtinkuy.sync.SyncStatus
 import java.util.UUID
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -32,7 +37,8 @@ class RoomOrderRepositoryTest {
                 val retry = async { repo.createPending("buyer-a", "checkout-1", items) }
                 val saved = first.await()
                 assertEquals(saved.id, retry.await().id)
-                assertEquals(OrderStatus.Pending, saved.status)
+                UUID.fromString(saved.id) // el ID es un UUID de texto
+                assertEquals(OrderStatus.PENDING, saved.status)
                 assertNotEquals(saved.id, repo.createPending("buyer-b", "checkout-1", items).id)
                 saved
             }
@@ -42,6 +48,118 @@ class RoomOrderRepositoryTest {
                 assertEquals(order, saved)
                 assertEquals(188, saved.total)
                 assertTrue(repo.observeByOwner("buyer-c").first().isEmpty())
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+        Unit
+    }
+
+    @Test
+    fun createRecordsBuyerProducerAndSourceAndIsIdempotentPerSource() = runBlocking {
+        val name = "source-" + UUID.randomUUID() + ".db"
+        val items = listOf(ShopOrderItem(Product.Retablo, 1, unitPrice = 95))
+        try {
+            withDatabase(name) { database ->
+                val repo = RoomOrderRepository(database)
+                val proposal = repo.create("buyer-a", "producer-1", OrderSourceType.PROPOSAL, "proposal-9", items)
+                assertEquals("buyer-a", proposal.buyerId)
+                assertEquals("producer-1", proposal.producerId)
+                assertEquals(OrderSourceType.PROPOSAL, proposal.sourceType)
+                assertEquals("proposal-9", proposal.sourceId)
+
+                // Mismo comprador + origen + id: devuelve el mismo pedido.
+                assertEquals(proposal.id, repo.create("buyer-a", "producer-1", OrderSourceType.PROPOSAL, "proposal-9", items).id)
+                // Otro tipo de origen con el mismo id, u otro comprador: son pedidos distintos.
+                assertNotEquals(proposal.id, repo.create("buyer-a", "producer-1", OrderSourceType.CART, "proposal-9", items).id)
+                assertNotEquals(proposal.id, repo.create("buyer-b", "producer-1", OrderSourceType.PROPOSAL, "proposal-9", items).id)
+
+                assertEquals(2, repo.observeByOwner("buyer-a").first().size)
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+        Unit
+    }
+
+    @Test
+    fun statusChangesFollowTheAllowedTransitionsAndLeaveAnAuditTrail() = runBlocking {
+        val name = "status-" + UUID.randomUUID() + ".db"
+        try {
+            withDatabase(name) { database ->
+                val repo = RoomOrderRepository(database)
+                val order = repo.createPending("buyer-a", "checkout-1", listOf(ShopOrderItem(Product.Coffee, 1)))
+                assertEquals(OrderStatus.PENDING, order.status)
+                assertEquals(SyncStatus.PENDING_CREATE, order.syncStatus)
+
+                try {
+                    repo.updateStatus(order.id, OrderStatus.DELIVERED, "producer-1")
+                    fail("PENDING no puede pasar directamente a DELIVERED")
+                } catch (expected: InvalidOrderTransitionException) {
+                    assertEquals(OrderStatus.PENDING, expected.from)
+                }
+                assertEquals(OrderStatus.PENDING, repo.observeByOwner("buyer-a").first().single().status)
+
+                var current = order
+                listOf(OrderStatus.CONFIRMED, OrderStatus.IN_PRODUCTION, OrderStatus.SHIPPED, OrderStatus.DELIVERED)
+                    .forEach { next -> current = repo.updateStatus(order.id, next, "producer-1") }
+                assertEquals(OrderStatus.DELIVERED, current.status)
+                // Nunca llegó a Firestore, así que sigue siendo una creación pendiente.
+                assertEquals(SyncStatus.PENDING_CREATE, current.syncStatus)
+
+                val events = repo.observeEvents(order.id).first()
+                assertEquals(
+                    listOf(null, OrderStatus.PENDING, OrderStatus.CONFIRMED, OrderStatus.IN_PRODUCTION, OrderStatus.SHIPPED),
+                    events.map { it.from }
+                )
+                assertEquals(OrderStatus.DELIVERED, events.last().to)
+                assertEquals("producer-1", events.last().actorId)
+                assertEquals("buyer-a", events.first().actorId)
+
+                try {
+                    repo.updateStatus(order.id, OrderStatus.CANCELED, "buyer-a")
+                    fail("Un pedido entregado no se puede cancelar")
+                } catch (expected: InvalidOrderTransitionException) {
+                    assertEquals(OrderStatus.DELIVERED, expected.from)
+                }
+                assertEquals(5, repo.observeEvents(order.id).first().size) // el intento fallido no deja evento
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+        Unit
+    }
+
+    @Test
+    fun anOrderAlreadySyncedBecomesPendingUpdateWhenItsStatusChanges() = runBlocking {
+        val name = "synced-" + UUID.randomUUID() + ".db"
+        try {
+            withDatabase(name) { database ->
+                val repo = RoomOrderRepository(database)
+                val order = repo.createPending("buyer-a", "checkout-1", listOf(ShopOrderItem(Product.Coffee, 1)))
+                database.orderDao().updateStatus(order.id, OrderStatus.PENDING.name, SyncStatus.SYNCED.name)
+
+                val updated = repo.updateStatus(order.id, OrderStatus.CANCELED, "buyer-a")
+                assertEquals(SyncStatus.PENDING_UPDATE, updated.syncStatus)
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+        Unit
+    }
+
+    @Test
+    fun updatingAnUnknownOrderFailsWithoutCreatingAnything() = runBlocking {
+        val name = "unknown-" + UUID.randomUUID() + ".db"
+        try {
+            withDatabase(name) { database ->
+                val repo = RoomOrderRepository(database)
+                try {
+                    repo.updateStatus("does-not-exist", OrderStatus.CONFIRMED, "producer-1")
+                    fail("Debe fallar si el pedido no existe")
+                } catch (expected: NoSuchElementException) {
+                    assertNull(database.orderDao().findById("does-not-exist"))
+                }
             }
         } finally {
             context.deleteDatabase(name)
@@ -70,7 +188,7 @@ class RoomOrderRepositoryTest {
                 oldDatabase.version = 1
             }
             withDatabase(name) { database ->
-                assertEquals("Tejido", database.productDao().getById("Alpaca")?.title)
+                assertEquals("Tejido", database.productDao().getById("Alpaca")?.name)
                 val orders = RoomOrderRepository(database)
                 orders.createPending("buyer-a", "migrated", listOf(ShopOrderItem(Product.Alpaca, 1)))
                 assertEquals(85, orders.observeByOwner("buyer-a").first().single().total)
@@ -84,7 +202,12 @@ class RoomOrderRepositoryTest {
 
     private suspend fun <T> withDatabase(name: String, test: suspend (AppDatabase) -> T): T {
         val database = Room.databaseBuilder(context, AppDatabase::class.java, name)
-            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3)
+            .addMigrations(
+                AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4,
+                AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7,
+                AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10,
+                AppDatabase.MIGRATION_10_11
+            )
             .build()
         return try {
             test(database)

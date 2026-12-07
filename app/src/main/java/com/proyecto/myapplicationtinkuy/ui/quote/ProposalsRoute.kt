@@ -25,7 +25,8 @@ internal fun ProposalsRoute(
     repositories: MarketplaceRepositories,
     orders: List<ShopOrder>,
     go: (Screen) -> Unit,
-    openOrder: (ShopOrder) -> Unit
+    openOrder: (ShopOrder) -> Unit,
+    dismissed: Set<String>
 ) {
     if (ownerId == null) {
         Page(Screen.Proposals, go) {
@@ -44,8 +45,7 @@ internal fun ProposalsRoute(
                     userId = ownerId,
                     proposals = repositories.proposals,
                     quotes = repositories.quotes,
-                    orders = repositories.orderCreator,
-                    seedSamples = { id -> repositories.sampleProposals.seed(id) }
+                    acceptAndOrder = repositories::acceptProposal
                 )
             }
         }
@@ -62,5 +62,11 @@ internal fun ProposalsRoute(
         }
     }
 
-    ProposalsScreen(go, state, vm::accept, vm::reject, vm::loadSamples)
+    val requests by vm.requests.collectAsStateWithLifecycle(initialValue = emptyList())
+    val sent by vm.sent.collectAsStateWithLifecycle(initialValue = emptyList())
+    ProposalsScreen(
+        go, state.copy(proposals = state.proposals.filter { !it.proposal.id.startsWith("sample-") && it.proposal.id !in dismissed &&
+            it.product?.name !in dismissed }), vm::accept, vm::reject,
+        requests.filter { it.producerId == ownerId }, sent, vm::send
+    )
 }

@@ -51,6 +51,7 @@ import com.proyecto.myapplicationtinkuy.ui.components.Page
 import com.proyecto.myapplicationtinkuy.ui.components.Header
 import com.proyecto.myapplicationtinkuy.ui.order.OrderFilter
 import com.proyecto.myapplicationtinkuy.model.order.ShopOrderItem
+import com.proyecto.myapplicationtinkuy.model.order.formatCents
 import com.proyecto.myapplicationtinkuy.ui.order.OrdersScreen
 import com.proyecto.myapplicationtinkuy.ui.order.TrackingScreen
 import com.proyecto.myapplicationtinkuy.ui.screens.CatalogScreen
@@ -87,8 +88,8 @@ internal fun Cart(
                 HorizontalDivider(color = Line)
             }
         }
-        val total = items.sumOf { it.subtotal }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 35.dp), horizontalArrangement = Arrangement.SpaceBetween) { Text("Total", fontSize = 23.sp); Text(soles(total), fontSize = 23.sp) }
+        val total = items.sumOf { it.quantity.toLong() * it.unitPriceCents }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 35.dp), horizontalArrangement = Arrangement.SpaceBetween) { Text("Total", fontSize = 23.sp); Text(formatCents(total), fontSize = 23.sp) }
         Spacer(Modifier.height(24.dp))
         OrderFeedback(orderError)
         BlackButton(
@@ -313,7 +314,7 @@ private fun CartLine(item: ShopOrderItem, enabled: Boolean, down: () -> Unit, up
         Thumb(item.product, Modifier.size(86.dp))
         Column(Modifier.padding(start = 16.dp).weight(1f)) {
             Text(item.product.title, fontSize = 14.sp)
-            Text(soles(item.unitPrice), fontSize = 13.sp, color = Muted)
+            Text(formatCents(item.unitPriceCents), fontSize = 13.sp, color = Muted)
         }
         Row(Modifier.padding(end = 17.dp), verticalAlignment = Alignment.CenterVertically) {
             CountButton("−", enabled, down)

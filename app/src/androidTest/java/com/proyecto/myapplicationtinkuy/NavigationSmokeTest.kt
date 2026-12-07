@@ -36,6 +36,7 @@ import com.proyecto.myapplicationtinkuy.ui.auth.AuthViewModel
 import com.proyecto.myapplicationtinkuy.ui.theme.MyApplicationTinkuyTheme
 import java.time.LocalDate
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -84,33 +85,34 @@ class NavigationSmokeTest {
     @Test
     fun ordersFilterByStatusAndShowTheSelectedOrder() {
         runBlocking {
-            seedOrder(156156, OrderStatus.Pending, Product.Alpaca)
-            seedOrder(156155, OrderStatus.Delivered, Product.Ceramic)
-            seedOrder(156154, OrderStatus.InProgress, Product.Sheep)
+            // Del más antiguo al más reciente: la lista muestra primero el último insertado.
+            seedOrder("A0156154", OrderStatus.IN_PRODUCTION, Product.Sheep)
+            seedOrder("A0156155", OrderStatus.DELIVERED, Product.Ceramic)
+            seedOrder("A0156156", OrderStatus.PENDING, Product.Alpaca)
         }
         enterMarketplace()
         compose.onNodeWithContentDescription("Perfil").performClick()
         compose.onNodeWithText("Mis pedidos").performScrollTo().performClick()
-        waitForText("Pedido #156156")
+        waitForText("Pedido #A0156156")
 
         compose.onNodeWithText("Pendientes").performClick().assertIsSelected()
-        compose.onNodeWithText("Pedido #156156").assertIsDisplayed()
-        compose.onNodeWithText("Pedido #156155").assertDoesNotExist()
+        compose.onNodeWithText("Pedido #A0156156").assertIsDisplayed()
+        compose.onNodeWithText("Pedido #A0156155").assertDoesNotExist()
 
         compose.onNodeWithText("Entregados").performClick().assertIsSelected()
-        compose.onNodeWithText("Pedido #156155").assertIsDisplayed()
-        compose.onNodeWithText("Pedido #156156").assertDoesNotExist()
+        compose.onNodeWithText("Pedido #A0156155").assertIsDisplayed()
+        compose.onNodeWithText("Pedido #A0156156").assertDoesNotExist()
 
         compose.onNodeWithText("En curso").performClick().assertIsSelected()
-        compose.onNodeWithText("Pedido #156154").performClick()
+        compose.onNodeWithText("Pedido #A0156154").performClick()
         compose.onNodeWithText("Seguimiento").assertIsDisplayed()
         compose.onNodeWithText("Tejido de Oveja").assertExists()
 
         pressBack()
         compose.onNodeWithText("En curso").assertIsSelected()
         compose.onNodeWithText("Todos").performClick().assertIsSelected()
-        compose.onNodeWithText("Pedido #156156").assertExists()
-        compose.onNodeWithText("Pedido #156155").assertExists()
+        compose.onNodeWithText("Pedido #A0156156").assertExists()
+        compose.onNodeWithText("Pedido #A0156155").assertExists()
     }
 
     @Test
@@ -165,7 +167,7 @@ class NavigationSmokeTest {
         compose.onAllNodesWithText("Tejido de Alpaca")[0].performClick()
         compose.onNodeWithText("Disponible: 20 unidades").performScrollTo().assertIsDisplayed()
 
-        compose.onNodeWithText("Cotizar").performScrollTo().performClick()
+        compose.onNodeWithText("Cotizar").performClick() // barra fija: no está dentro del scroll
         compose.onNodeWithText("Solicitar cotización").assertIsDisplayed()
         compose.onNodeWithText("Guardar solicitud").performScrollTo().performClick()
         waitForText("Solicitud guardada")
@@ -197,6 +199,29 @@ class NavigationSmokeTest {
     @Test
     fun registrationOpensPasswordAndVerification() {
         renderApp(signedIn = false)
+        completeRegistration()
+        waitForText("Verifica tu correo")
+        waitForText("Ya verifiqué mi correo")
+        compose.onNodeWithText("Ya verifiqué mi correo").performClick()
+        compose.onNodeWithText("Aún no verificaste tu correo.", substring = true).assertExists()
+        runBlocking {
+            val registered = checkNotNull(database.buyerDao().findProfile(BUYER.uid))
+            assertEquals("987654321", registered.phone)
+            assertEquals("Pérez", registered.surnames)
+        }
+    }
+
+    @Test
+    fun registrationDoesNotWriteProfileAfterTheSessionSwitchesToAnotherUid() {
+        renderApp(signedIn = false, switchAfterRegistration = true)
+        completeRegistration()
+        waitForText("Productos destacados")
+        runBlocking {
+            assertEquals(null, database.buyerDao().findProfile(OTHER_UID))
+        }
+    }
+
+    private fun completeRegistration() {
         compose.onNodeWithText("Crear Cuenta").performClick()
         enterText("Nombres", "María")
         enterText("Apellidos", "Pérez")
@@ -209,9 +234,13 @@ class NavigationSmokeTest {
         enterText("Repetir contraseña", "Tinkuy123!")
         closeSoftKeyboard()
         compose.onNodeWithText("Crear cuenta").performClick()
+    }
+
+    @Test
+    fun unverifiedRestoredSessionOpensVerification() {
+        renderApp(signedIn = true, verified = false)
         waitForText("Verifica tu correo")
-        compose.onNodeWithText("Ya verifiqué mi correo").performClick()
-        compose.onNodeWithText("Aún no verificaste tu correo.", substring = true).assertExists()
+        compose.onNodeWithText("Productos destacados").assertDoesNotExist()
     }
 
     private fun enterMarketplace() {
@@ -220,9 +249,9 @@ class NavigationSmokeTest {
         compose.onNodeWithText("Productos destacados").assertIsDisplayed()
     }
 
-    private fun renderApp(signedIn: Boolean) {
+    private fun renderApp(signedIn: Boolean, verified: Boolean = true, switchAfterRegistration: Boolean = false) {
         val repositories = MarketplaceRepositories(database)
-        val auth = AuthViewModel(TestAuthRepository(signedIn))
+        val auth = AuthViewModel(TestAuthRepository(signedIn, verified, switchAfterRegistration), repositories.buyer)
         compose.setContent {
             MyApplicationTinkuyTheme(darkTheme = false) {
                 Surface(Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -242,11 +271,16 @@ class NavigationSmokeTest {
         compose.onNode(hasText(label) and hasSetTextAction()).performTextInput(value)
     }
 
-    private suspend fun seedOrder(id: Int, status: OrderStatus, product: Product) {
+    /** El código visible del pedido es id.take(8).uppercase(); el resto del UUID de prueba es relleno. */
+    private suspend fun seedOrder(code: String, status: OrderStatus, product: Product) {
+        val id = code.lowercase() + "-0000-4000-8000-000000000000"
         database.orderDao().insertOrder(
-            OrderEntity(id, BUYER.uid, "test-$id", LocalDate.of(2026, 11, 30).toEpochDay(), status.name, 0)
+            OrderEntity(
+                id, BUYER.uid, "producer-test", "CART", "test-$code",
+                LocalDate.of(2026, 11, 30).toEpochDay(), status.name, 0L, "PENDING_CREATE"
+            )
         )
-        database.orderDao().insertItems(listOf(OrderItemEntity(id, 0, product.name, 1, product.unitPrice)))
+        database.orderDao().insertItems(listOf(OrderItemEntity(id, 0, product.name, 1, product.title, product.unitPrice * 100L)))
     }
 
     private fun openSettings() {
@@ -254,18 +288,26 @@ class NavigationSmokeTest {
         compose.onNodeWithText("Configuración").performScrollTo().performClick()
     }
 
-    private class TestAuthRepository(signedIn: Boolean) : AuthRepository {
-        override var currentUser: AuthUser? = BUYER.takeIf { signedIn }
-            private set
+    private class TestAuthRepository(
+        signedIn: Boolean,
+        verified: Boolean,
+        private val switchAfterRegistration: Boolean
+    ) : AuthRepository {
+        override val session = kotlinx.coroutines.flow.MutableStateFlow(BUYER.copy(emailVerified = verified).takeIf { signedIn })
+        override val currentUser: AuthUser? get() = session.value
 
         override suspend fun login(email: String, password: String): Result<Unit> {
-            currentUser = BUYER.copy(email = email)
+            session.value = BUYER.copy(email = email)
             return Result.success(Unit)
         }
 
-        override suspend fun register(name: String, surname: String, email: String, password: String): Result<Unit> {
-            currentUser = BUYER.copy(name = "$name $surname", email = email, emailVerified = false)
-            return Result.success(Unit)
+        override suspend fun register(name: String, surname: String, email: String, password: String): Result<String> {
+            session.value = if (switchAfterRegistration) {
+                AuthUser(OTHER_UID, "Otra cuenta", "other@example.test", true)
+            } else {
+                BUYER.copy(name = "$name $surname", email = email, emailVerified = false)
+            }
+            return Result.success(BUYER.uid)
         }
 
         override suspend fun sendPasswordReset(email: String) = Result.success(Unit)
@@ -275,11 +317,12 @@ class NavigationSmokeTest {
         override suspend fun isEmailVerified() = currentUser?.emailVerified == true
 
         override fun logout() {
-            currentUser = null
+            session.value = null
         }
     }
 
     private companion object {
+        const val OTHER_UID = "smoke-other-account"
         val BUYER = AuthUser("smoke-buyer", "María Pérez", "maria@example.test", true)
     }
 }

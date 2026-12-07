@@ -1,28 +1,39 @@
 package com.proyecto.myapplicationtinkuy.data
 
+import androidx.room.withTransaction
 import com.proyecto.myapplicationtinkuy.data.local.AppDatabase
 import com.proyecto.myapplicationtinkuy.data.repository.BuyerRepository
 import com.proyecto.myapplicationtinkuy.data.repository.CartRepository
+import com.proyecto.myapplicationtinkuy.model.order.OrderSourceType
 import com.proyecto.myapplicationtinkuy.data.repository.OrderCreator
+import com.proyecto.myapplicationtinkuy.data.repository.RoomOrderCreator
+import com.proyecto.myapplicationtinkuy.data.repository.ProposalRepository
+import com.proyecto.myapplicationtinkuy.data.repository.RoomProposalRepository
 import com.proyecto.myapplicationtinkuy.data.repository.OrderRepository
 import com.proyecto.myapplicationtinkuy.data.repository.ProductRepository
 import com.proyecto.myapplicationtinkuy.data.repository.ProductRepositoryImpl
-import com.proyecto.myapplicationtinkuy.data.repository.ProposalRepository
 import com.proyecto.myapplicationtinkuy.data.repository.QuoteRepository
 import com.proyecto.myapplicationtinkuy.data.repository.RoomBuyerRepository
 import com.proyecto.myapplicationtinkuy.data.repository.RoomCartRepository
-import com.proyecto.myapplicationtinkuy.data.repository.RoomOrderCreator
 import com.proyecto.myapplicationtinkuy.data.repository.RoomOrderRepository
-import com.proyecto.myapplicationtinkuy.data.repository.RoomProposalRepository
 import com.proyecto.myapplicationtinkuy.data.repository.RoomQuoteRepository
-import com.proyecto.myapplicationtinkuy.data.repository.SampleProposalSeeder
-internal class MarketplaceRepositories(database: AppDatabase) {
-    val products: ProductRepository = ProductRepositoryImpl(database.productDao())
-    val orders: OrderRepository = RoomOrderRepository(database)
-    val cart: CartRepository = RoomCartRepository(database)
-    val quotes: QuoteRepository = RoomQuoteRepository(database.quoteDao())
-    val buyer: BuyerRepository = RoomBuyerRepository(database.buyerDao())
-    val proposals: ProposalRepository = RoomProposalRepository(database.proposalDao())
+
+internal class MarketplaceRepositories(
+    private val database: AppDatabase,
+    buyerRepository: BuyerRepository = RoomBuyerRepository(database.buyerDao()),
+    schedule: (String) -> Unit = {}
+) {
+    val products: ProductRepository = ProductRepositoryImpl(database.productDao(), database.categoryDao())
+    private val roomOrders = RoomOrderRepository(database)
+    val orders: OrderRepository = roomOrders
+    val cart: CartRepository = RoomCartRepository(database, schedule, roomOrders)
+    val quotes: QuoteRepository = RoomQuoteRepository(database.quoteDao(), database.productDao(), schedule)
+    val buyer: BuyerRepository = buyerRepository
+    val proposals: ProposalRepository = RoomProposalRepository(database.proposalDao(), onChange = schedule, requests = database.quoteDao())
     val orderCreator: OrderCreator = RoomOrderCreator(orders, database.quoteDao())
-    val sampleProposals = SampleProposalSeeder(database.quoteDao(), database.proposalDao())
+    suspend fun acceptProposal(uid: String, id: String): String = database.withTransaction {
+        database.orderDao().findBySource(uid, OrderSourceType.PROPOSAL.name, id)?.order?.id
+            ?: orderCreator.createFromProposal(uid, proposals.accept(uid, id))
+    }
+
 }

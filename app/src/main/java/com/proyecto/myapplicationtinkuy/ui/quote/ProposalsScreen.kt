@@ -15,6 +15,11 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import com.proyecto.myapplicationtinkuy.model.quote.QuoteRequest
+import com.proyecto.myapplicationtinkuy.model.quote.Proposal
+import com.proyecto.myapplicationtinkuy.model.quote.ProposalStatus
+import com.proyecto.myapplicationtinkuy.model.quote.QuoteRequestStatus
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -46,11 +51,14 @@ internal fun ProposalsScreen(
     state: ProposalUiState,
     onAccept: (String) -> Unit,
     onReject: (String) -> Unit,
-    onLoadSamples: () -> Unit
+    incoming: List<QuoteRequest>,
+    sent: List<Proposal>,
+    onSend: (QuoteRequest, String, String, String) -> Unit
 ) = Page(Screen.Proposals, go) {
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     val detail = state.proposals.firstOrNull { it.proposal.id == selectedId }
     val enabled = !state.isSaving
+    var replyTo by rememberSaveable { mutableStateOf<String?>(null) }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Header("Propuestas recibidas") { go(Screen.History) }
@@ -61,10 +69,24 @@ internal fun ProposalsScreen(
             state.isLoading -> Text("Cargando propuestas…", Modifier.padding(24.dp), color = Muted)
             state.isEmpty -> Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("No tienes propuestas por revisar.", color = Muted)
-                OutlinedButton(onClick = onLoadSamples, enabled = enabled) {
-                    Text("Cargar propuestas de prueba")
-                }
             }
+        }
+        incoming.filter { it.status == QuoteRequestStatus.PENDING || it.status == QuoteRequestStatus.PROPOSED }.forEach { request ->
+            Column(Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) {
+                Text("Solicitud recibida: ${request.productId} · ${request.quantity} unidades")
+                Text(request.details)
+                OutlinedButton(enabled = enabled, onClick = { replyTo = request.id }) { Text("Enviar propuesta") }
+            }
+        }
+        if (sent.isNotEmpty()) Text("Tus propuestas", Modifier.padding(24.dp))
+        sent.forEach { proposal ->
+            val status = when (proposal.status) {
+                ProposalStatus.PENDING -> "Pendiente de respuesta"
+                ProposalStatus.ACCEPTED -> "Aceptada"
+                ProposalStatus.REJECTED -> "Rechazada"
+                ProposalStatus.EXPIRED -> "Vencida"
+            }
+            Text(money(proposal.totalCents) + " · " + status, Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
         }
         state.proposals.forEach { item ->
             ProposalCard(
@@ -75,6 +97,30 @@ internal fun ProposalsScreen(
                 reject = { onReject(item.proposal.id) }
             )
         }
+    }
+
+    incoming.firstOrNull { it.id == replyTo }?.let { request ->
+        var price by rememberSaveable(request.id) { mutableStateOf("") }
+        var days by rememberSaveable(request.id) { mutableStateOf("") }
+        var until by rememberSaveable(request.id) { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { replyTo = null },
+            title = { Text("Preparar propuesta") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(price, { price = it }, label = { Text("Precio unitario en soles") })
+                    OutlinedTextField(days, { days = it }, label = { Text("Plazo en días") })
+                    OutlinedTextField(until, { until = it }, label = { Text("Vigencia (AAAA-MM-DD)") })
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = enabled, onClick = {
+                    onSend(request, price, days, until)
+                    replyTo = null
+                }) { Text("Guardar para envío") }
+            },
+            dismissButton = { TextButton(onClick = { replyTo = null }) { Text("Cancelar") } }
+        )
     }
 
     detail?.let { item ->

@@ -18,7 +18,11 @@ data class QuoteEntity(
     val producer: String,
     val quantity: Int,
     val note: String,
-    @ColumnInfo(name = "created_at_millis") val createdAtMillis: Long
+    @ColumnInfo(name = "created_at_millis") val createdAtMillis: Long,
+    @ColumnInfo(name = "producer_id", defaultValue = "''") val producerId: String = "",
+    @ColumnInfo(defaultValue = "'PENDING'") val status: String = "PENDING",
+    @ColumnInfo(name = "updated_at", defaultValue = "0") val updatedAt: Long = 0,
+    @ColumnInfo(name = "sync_status", defaultValue = "'PENDING_CREATE'") val syncStatus: String = "PENDING_CREATE"
 )
 
 internal fun createQuotesTable(db: SupportSQLiteDatabase) {

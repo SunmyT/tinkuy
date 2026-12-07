@@ -33,6 +33,8 @@ import com.proyecto.myapplicationtinkuy.AppIcon
 import com.proyecto.myapplicationtinkuy.Category
 import com.proyecto.myapplicationtinkuy.Product
 import com.proyecto.myapplicationtinkuy.TinkuyIcon
+import com.proyecto.myapplicationtinkuy.model.catalog.CatalogProduct
+import com.proyecto.myapplicationtinkuy.ui.products.ProductUiState
 import com.proyecto.myapplicationtinkuy.ui.theme.AppBackground
 import com.proyecto.myapplicationtinkuy.ui.theme.Ink
 import com.proyecto.myapplicationtinkuy.ui.theme.Line
@@ -139,6 +141,54 @@ internal fun EmptySearch(clearQuery: () -> Unit) {
         ) {
             Text("Borrar búsqueda")
         }
+    }
+}
+
+/** Muestra el estado de carga, vacío o error del catálogo; con datos, delega en [content]. */
+@Composable
+internal fun CatalogStateHost(
+    state: ProductUiState,
+    onRetry: () -> Unit,
+    content: @Composable (List<CatalogProduct>) -> Unit
+) {
+    when (state) {
+        ProductUiState.Loading -> Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(vertical = 32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            CircularProgressIndicator(color = TinkuyGreen)
+            Text("Cargando catálogo…", color = Muted)
+        }
+
+        ProductUiState.Empty -> Text(
+            "Todavía no hay productos en el catálogo.",
+            Modifier
+                .fillMaxWidth()
+                .padding(vertical = 32.dp),
+            color = Muted,
+            textAlign = TextAlign.Center
+        )
+
+        is ProductUiState.Error -> Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(vertical = 32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(state.message, color = Ink, textAlign = TextAlign.Center)
+            TextButton(
+                onClick = onRetry,
+                colors = ButtonDefaults.textButtonColors(contentColor = TinkuyGreen)
+            ) {
+                Text("Reintentar")
+            }
+        }
+
+        is ProductUiState.Content -> content(state.products)
     }
 }
 

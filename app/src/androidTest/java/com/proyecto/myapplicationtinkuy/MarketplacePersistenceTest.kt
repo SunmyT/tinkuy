@@ -18,6 +18,7 @@ import com.proyecto.myapplicationtinkuy.data.auth.AuthRepository
 import com.proyecto.myapplicationtinkuy.data.auth.AuthUser
 import com.proyecto.myapplicationtinkuy.data.local.AppDatabase
 import com.proyecto.myapplicationtinkuy.ui.auth.AuthViewModel
+import com.proyecto.myapplicationtinkuy.ui.order.code
 import com.proyecto.myapplicationtinkuy.ui.theme.MyApplicationTinkuyTheme
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -44,7 +45,7 @@ class MarketplacePersistenceTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         val repositories = MarketplaceRepositories(database)
-        val auth = AuthViewModel(SignedInTestAccount())
+        val auth = AuthViewModel(SignedInTestAccount(), repositories.buyer)
         compose.setContent {
             MyApplicationTinkuyTheme(darkTheme = false) { TinkuyApp(repositories, auth) }
         }
@@ -69,13 +70,14 @@ class MarketplacePersistenceTest {
         compose.onNodeWithText("Guardar cambios").performScrollTo().performClick()
         waitFor(hasText("Tus cambios se guardaron en este dispositivo."))
 
+        runBlocking { repositories.cart.changeQuantity(OWNER, Product.Coffee, 1) }
         compose.onNodeWithContentDescription("Carrito").performClick()
         waitFor(hasText("Confirmar"))
         compose.onNodeWithText("Confirmar").performClick()
         waitFor(hasText("Pedido registrado"))
         compose.onNodeWithText("Ver mis pedidos").performClick()
         val savedOrder = runBlocking { repositories.orders.observeByOwner(OWNER).first().single() }
-        waitFor(hasText("Pedido #" + savedOrder.id))
+        waitFor(hasText("Pedido #" + savedOrder.code))
 
         runBlocking {
             assertEquals(setOf(Product.Coffee.name), repositories.buyer.observeFavoriteIds(OWNER).first())
@@ -91,8 +93,9 @@ class MarketplacePersistenceTest {
 
     private class SignedInTestAccount : AuthRepository {
         override val currentUser = AuthUser(OWNER, "Rosa", "rosa@example.test", true)
+        override val session = kotlinx.coroutines.flow.flowOf(currentUser)
         override suspend fun login(email: String, password: String) = Result.success(Unit)
-        override suspend fun register(name: String, surname: String, email: String, password: String) = Result.success(Unit)
+        override suspend fun register(name: String, surname: String, email: String, password: String) = Result.success(OWNER)
         override suspend fun sendPasswordReset(email: String) = Result.success(Unit)
         override suspend fun sendEmailVerification() = Result.success(Unit)
         override suspend fun isEmailVerified() = true

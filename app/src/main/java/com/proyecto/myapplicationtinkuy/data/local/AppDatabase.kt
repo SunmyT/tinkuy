@@ -1,6 +1,10 @@
-﻿package com.proyecto.myapplicationtinkuy.data.local
+package com.proyecto.myapplicationtinkuy.data.local
 
 import android.content.Context
+import com.proyecto.myapplicationtinkuy.data.local.dao.ProposalDao
+import com.proyecto.myapplicationtinkuy.data.local.entity.ProposalEntity
+import com.proyecto.myapplicationtinkuy.data.local.migration.createProposalsTable
+import com.proyecto.myapplicationtinkuy.data.local.migration.migrateSunmyToV12
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
@@ -8,9 +12,9 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.proyecto.myapplicationtinkuy.data.local.dao.BuyerDao
 import com.proyecto.myapplicationtinkuy.data.local.dao.CartDao
+import com.proyecto.myapplicationtinkuy.data.local.dao.CategoryDao
 import com.proyecto.myapplicationtinkuy.data.local.dao.OrderDao
 import com.proyecto.myapplicationtinkuy.data.local.dao.ProductDao
-import com.proyecto.myapplicationtinkuy.data.local.dao.ProposalDao
 import com.proyecto.myapplicationtinkuy.data.local.dao.QuoteDao
 import com.proyecto.myapplicationtinkuy.data.local.entity.BuyerProfileEntity
 import com.proyecto.myapplicationtinkuy.data.local.entity.CartEntity
@@ -18,31 +22,39 @@ import com.proyecto.myapplicationtinkuy.data.local.entity.CartItemEntity
 import com.proyecto.myapplicationtinkuy.data.local.entity.DismissedProposalEntity
 import com.proyecto.myapplicationtinkuy.data.local.entity.FavoriteEntity
 import com.proyecto.myapplicationtinkuy.data.local.entity.OrderEntity
+import com.proyecto.myapplicationtinkuy.data.local.entity.CategoryEntity
+import com.proyecto.myapplicationtinkuy.data.local.entity.OrderEventEntity
 import com.proyecto.myapplicationtinkuy.data.local.entity.OrderItemEntity
 import com.proyecto.myapplicationtinkuy.data.local.entity.ProductEntity
-import com.proyecto.myapplicationtinkuy.data.local.entity.ProposalEntity
 import com.proyecto.myapplicationtinkuy.data.local.entity.QuoteEntity
 import com.proyecto.myapplicationtinkuy.data.local.entity.createQuotesTable
-import com.proyecto.myapplicationtinkuy.data.local.migration.createProposalsTable
 import com.proyecto.myapplicationtinkuy.data.local.migration.migrateCartToV3
+import com.proyecto.myapplicationtinkuy.data.local.migration.migrateBuyerProfiles
+import com.proyecto.myapplicationtinkuy.data.local.migration.migrateCatalogToV9
+import com.proyecto.myapplicationtinkuy.data.local.migration.migrateOrderEventsToV8
+import com.proyecto.myapplicationtinkuy.data.local.migration.migrateProductContractToV10
+import com.proyecto.myapplicationtinkuy.data.local.migration.migrateOrderMoneyToV6
+import com.proyecto.myapplicationtinkuy.data.local.migration.migrateOrderOriginToV7
+import com.proyecto.myapplicationtinkuy.data.local.migration.migrateOrderStatusesToV5
+import com.proyecto.myapplicationtinkuy.data.local.migration.migrateOrdersToV4
 
 @Database(
     entities = [
-        ProductEntity::class, OrderEntity::class, OrderItemEntity::class,
+        ProductEntity::class, OrderEntity::class, OrderItemEntity::class, OrderEventEntity::class, CategoryEntity::class,
         CartEntity::class, CartItemEntity::class, QuoteEntity::class,
-        BuyerProfileEntity::class, FavoriteEntity::class, DismissedProposalEntity::class,
-        ProposalEntity::class
+        BuyerProfileEntity::class, FavoriteEntity::class, DismissedProposalEntity::class, ProposalEntity::class
     ],
-    version = 4,
+    version = 12,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun productDao(): ProductDao
+    abstract fun categoryDao(): CategoryDao
     abstract fun orderDao(): OrderDao
     abstract fun cartDao(): CartDao
     abstract fun quoteDao(): QuoteDao
-    abstract fun buyerDao(): BuyerDao
     abstract fun proposalDao(): ProposalDao
+    abstract fun buyerDao(): BuyerDao
 
     companion object {
         @Volatile private var instance: AppDatabase? = null
@@ -84,9 +96,91 @@ abstract class AppDatabase : RoomDatabase() {
 
         internal val MIGRATION_3_4 = object : Migration(3, 4) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                createProposalsTable(db)
+                migrateOrdersToV4(db)
             }
         }
+
+        internal val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                migrateOrderStatusesToV5(db)
+            }
+        }
+
+        internal val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                migrateOrderMoneyToV6(db)
+            }
+        }
+
+        internal val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                migrateOrderOriginToV7(db)
+            }
+        }
+
+        internal val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                migrateOrderEventsToV8(db)
+            }
+        }
+
+        internal val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                migrateCatalogToV9(db)
+            }
+        }
+
+        internal val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                migrateProductContractToV10(db)
+            }
+        }
+
+        internal val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                migrateBuyerProfiles(db)
+            }
+        }
+
+        internal val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                createProposalsTable(db)
+                migrateSunmyToV12(db)
+            }
+        }
+
+        internal val MIGRATION_4_12 = object : Migration(4, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val orders = columnTypes(db, "orders")
+                val lines = columnTypes(db, "order_items")
+                val proposals = columnTypes(db, "proposals")
+                val orderId = orders["id"]
+                val itemOrderId = lines["order_id"]
+                check(orders.keys == setOf("id", "owner_id", "request_id", "created_epoch_day", "status", "shipping") &&
+                    lines.keys == setOf("order_id", "position", "product_id", "quantity", "unit_price")) {
+                    "Esquema de pedidos v4 desconocido"
+                }
+                val hasProposals = proposals["id"] == "TEXT" && proposals.keys == setOf(
+                    "id", "request_id", "buyer_id", "producer_id", "unit_price_cents", "total_cents",
+                    "estimated_days", "valid_until", "status", "created_at", "updated_at", "sync_status", "last_sync_error"
+                )
+                when {
+                    orderId == "INTEGER" && itemOrderId == "INTEGER" && hasProposals ->
+                        MIGRATION_3_4.migrate(db)
+                    orderId == "TEXT" && itemOrderId == "TEXT" && proposals.isEmpty() -> Unit
+                    else -> error("Esquema de Tinkuy v4 desconocido")
+                }
+                listOf(
+                    MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
+                    MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12
+                ).forEach { it.migrate(db) }
+            }
+        }
+
+        private fun columnTypes(db: SupportSQLiteDatabase, table: String): Map<String, String> =
+            db.query("PRAGMA table_info($table)").use { rows ->
+                buildMap { while (rows.moveToNext()) put(rows.getString(1), rows.getString(2)) }
+            }
 
         fun get(context: Context): AppDatabase =
             instance ?: synchronized(this) {
@@ -94,9 +188,10 @@ abstract class AppDatabase : RoomDatabase() {
                     context.applicationContext,
                     AppDatabase::class.java,
                     "tinkuy.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
-                    .build()
-                    .also { instance = it }
+                ).addMigrations(
+                    MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
+                    MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_4_12
+                ).build().also { instance = it }
             }
     }
 }

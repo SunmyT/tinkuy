@@ -1,10 +1,8 @@
 package com.proyecto.myapplicationtinkuy
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -15,15 +13,13 @@ import androidx.compose.runtime.setValue
 import com.proyecto.myapplicationtinkuy.ui.order.OrderFilter
 import com.proyecto.myapplicationtinkuy.data.MarketplaceRepositories
 import com.proyecto.myapplicationtinkuy.data.repository.CartChangedException
-import com.proyecto.myapplicationtinkuy.model.buyer.BuyerProfile
 import com.proyecto.myapplicationtinkuy.model.order.ShopOrder
-import com.proyecto.myapplicationtinkuy.model.order.ShopOrderItem
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-internal enum class MarketplaceWrite { Cart, Order, Quote, Profile, Favorite, Proposal }
+internal enum class MarketplaceWrite { Favorite }
 
 /**
  * Coordinates UI events and transient marketplace state.
@@ -37,7 +33,7 @@ internal class TinkuyController(
     catalogQueryState: MutableState<String>,
     productState: MutableState<Product>,
     orderFilterState: MutableState<OrderFilter>,
-    selectedOrderState: MutableIntState,
+    selectedOrderState: MutableState<String>,
     private val repositories: MarketplaceRepositories,
     private val scope: CoroutineScope,
     private val currentOwner: () -> String?
@@ -60,7 +56,6 @@ internal class TinkuyController(
     val screen: Screen get() = Screen.valueOf(history.last())
     fun busy(write: MarketplaceWrite): Boolean = writes[write]?.busy == true
     fun error(write: MarketplaceWrite): String? = writes[write]?.error
-    private val cartBusy get() = busy(MarketplaceWrite.Cart) || busy(MarketplaceWrite.Order)
 
     fun orders(savedOrders: List<ShopOrder>): List<ShopOrder> {
         val recent = lastSavedOrder?.takeIf { it.first == currentOwner() }?.second
@@ -104,87 +99,16 @@ internal class TinkuyController(
         navigate(Screen.Detail)
     }
 
-    fun changeQuantity(item: Product, delta: Int) {
-        updateCart(item, delta)
-    }
-
-    fun addToCart(item: Product) {
-        updateCart(item, 1) {
-            if (screen == Screen.Detail && product == item) navigate(Screen.Cart)
-        }
-    }
-
-    private fun updateCart(item: Product, delta: Int, onSaved: () -> Unit = {}) {
-        if (cartBusy) return
-        writes.remove(MarketplaceWrite.Order)
-        runWrite(
-            MarketplaceWrite.Cart,
-            "No pudimos actualizar el carrito. Inténtalo de nuevo.",
-            work = { ownerId -> repositories.cart.changeQuantity(ownerId, item, delta) },
-            onSaved = { _, _ -> onSaved() }
-        )
-    }
-
     fun openOrder(order: ShopOrder) {
         selectedOrderId = order.id
         navigate(Screen.Tracking)
     }
 
-    private fun recordOrder(ownerId: String, order: ShopOrder) {
-        lastSavedOrder = ownerId to order
+    fun cartOrderSaved(order: ShopOrder) {
+        val owner = currentOwner()?.takeIf { it == order.buyerId } ?: return
+        lastSavedOrder = owner to order
         orderFilter = OrderFilter.All
-    }
-
-    fun confirmCart(checkoutId: String) {
-        if (cartBusy) return
-        writes.remove(MarketplaceWrite.Cart)
-        runWrite(
-            MarketplaceWrite.Order,
-            "No pudimos confirmar el carrito. Revisa los productos e inténtalo de nuevo.",
-            work = { ownerId -> repositories.cart.checkout(ownerId, checkoutId) },
-            onSaved = { ownerId, order ->
-                recordOrder(ownerId, order)
-                if (screen == Screen.Cart) navigate(Screen.OrderDone)
-            }
-        )
-    }
-
-    fun acceptProposal(item: ShopOrderItem) {
-        runWrite(
-            MarketplaceWrite.Proposal,
-            "No pudimos guardar el pedido de la propuesta.",
-            work = { ownerId ->
-                repositories.orders.createPending(ownerId, PROPOSAL_PREFIX + item.product.name, listOf(item))
-            },
-            onSaved = { ownerId, order ->
-                recordOrder(ownerId, order)
-                if (screen == Screen.Proposals) openOrder(order)
-            }
-        )
-    }
-
-    fun rejectProposal(item: ShopOrderItem) {
-        runWrite(MarketplaceWrite.Proposal, "No pudimos guardar el descarte.") { ownerId ->
-            repositories.buyer.dismissProposal(ownerId, item.product.name)
-        }
-    }
-
-    fun saveQuote(requestId: String, quantity: Int, note: String) {
-        val selected = product
-        runWrite(
-            MarketplaceWrite.Quote,
-            "No pudimos guardar la solicitud. Inténtalo de nuevo.",
-            work = { ownerId -> repositories.quotes.save(ownerId, requestId, selected, quantity, note) },
-            onSaved = { _, _ ->
-                if (screen == Screen.Quote && product == selected) navigate(Screen.QuoteDone)
-            }
-        )
-    }
-
-    fun saveProfile(profile: BuyerProfile) {
-        runWrite(MarketplaceWrite.Profile, "No pudimos guardar tus datos.") { ownerId ->
-            repositories.buyer.saveProfile(ownerId, profile)
-        }
+        if (screen == Screen.Cart) navigate(Screen.OrderDone)
     }
 
     fun setFavorite(product: Product, selected: Boolean) {
@@ -238,7 +162,7 @@ internal class TinkuyController(
         jobs.clear()
         writes.clear()
         lastSavedOrder = null
-        selectedOrderId = 0
+        selectedOrderId = ""
         orderFilter = OrderFilter.All
     }
 }
@@ -248,11 +172,15 @@ private const val PROPOSAL_PREFIX = "sample-proposal:"
 private data class WriteState(val busy: Boolean = false, val error: String? = null)
 
 @Composable
-internal fun rememberTinkuyController(ownerId: String?, repositories: MarketplaceRepositories): TinkuyController {
+internal fun rememberTinkuyController(
+    ownerId: String?,
+    repositories: MarketplaceRepositories,
+    initialScreen: Screen
+): TinkuyController {
     val currentOwner = rememberUpdatedState(ownerId)
     val scope = rememberCoroutineScope()
     val history = rememberSaveable {
-        mutableStateOf(arrayListOf(if (ownerId != null) Screen.Home.name else Screen.Welcome.name))
+        mutableStateOf(arrayListOf(initialScreen.name))
     }
     val homeCategory = rememberSaveable { mutableStateOf(Category.All) }
     val catalogCategory = rememberSaveable { mutableStateOf(Category.All) }
@@ -260,7 +188,7 @@ internal fun rememberTinkuyController(ownerId: String?, repositories: Marketplac
     val catalogQuery = rememberSaveable { mutableStateOf("") }
     val product = rememberSaveable { mutableStateOf(Product.Alpaca) }
     val orderFilter = rememberSaveable { mutableStateOf(OrderFilter.All) }
-    val selectedOrder = rememberSaveable { mutableIntStateOf(0) }
+    val selectedOrder = rememberSaveable { mutableStateOf("") }
     return remember(repositories, scope) {
         TinkuyController(
             history, homeCategory, catalogCategory, homeQuery, catalogQuery, product,

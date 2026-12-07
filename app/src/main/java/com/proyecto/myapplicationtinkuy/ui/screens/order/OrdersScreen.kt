@@ -39,7 +39,7 @@ import com.proyecto.myapplicationtinkuy.AppIcon
 import com.proyecto.myapplicationtinkuy.Screen
 import com.proyecto.myapplicationtinkuy.model.order.ShopOrder
 import com.proyecto.myapplicationtinkuy.TinkuyIcon
-import com.proyecto.myapplicationtinkuy.soles
+import com.proyecto.myapplicationtinkuy.model.order.formatCents
 import com.proyecto.myapplicationtinkuy.ui.components.Header
 import com.proyecto.myapplicationtinkuy.ui.components.OrderBadge
 import com.proyecto.myapplicationtinkuy.ui.components.Page
@@ -59,9 +59,7 @@ internal fun OrdersScreen(
     onBack: () -> Unit,
     historyMessage: String? = null
 ) = Page(Screen.Orders, go) {
-    val visibleOrders = orders.filter {
-        filter.status == null || it.status == filter.status
-    }
+    val visibleOrders = orders.filter { filter.matches(it.status) }
 
     Column(Modifier.fillMaxSize()) {
         Header("Mis pedidos", back = onBack)
@@ -175,7 +173,7 @@ private fun OrderCard(order: ShopOrder, onOpen: () -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     Text(
-                        "Pedido #${order.id}",
+                        "Pedido #${order.code}",
                         color = Ink,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold
@@ -200,7 +198,7 @@ private fun OrderCard(order: ShopOrder, onOpen: () -> Unit) {
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        soles(order.total),
+                        formatCents(order.totalCents),
                         color = Ink,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold

@@ -11,12 +11,14 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import com.proyecto.myapplicationtinkuy.data.MarketplaceRepositories
-import com.proyecto.myapplicationtinkuy.data.local.AppDatabase
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 import com.proyecto.myapplicationtinkuy.ui.theme.AppBackground
 import com.proyecto.myapplicationtinkuy.ui.theme.MyApplicationTinkuyTheme
 
+@AndroidEntryPoint
 class MainActivity : ComponentActivity() {
-    private val repositories by lazy { MarketplaceRepositories(AppDatabase.get(this)) }
+    @Inject internal lateinit var repositories: MarketplaceRepositories
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

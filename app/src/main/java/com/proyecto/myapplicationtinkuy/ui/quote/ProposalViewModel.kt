@@ -3,7 +3,10 @@ package com.proyecto.myapplicationtinkuy.ui.quote
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.proyecto.myapplicationtinkuy.Product
-import com.proyecto.myapplicationtinkuy.data.repository.OrderCreator
+import com.proyecto.myapplicationtinkuy.model.quote.Proposal
+import com.proyecto.myapplicationtinkuy.model.quote.ProposalStatus
+import com.proyecto.myapplicationtinkuy.model.quote.QuoteRequest
+import java.util.UUID
 import com.proyecto.myapplicationtinkuy.data.repository.ProposalNotDecidableException
 import com.proyecto.myapplicationtinkuy.data.repository.ProposalRepository
 import com.proyecto.myapplicationtinkuy.data.repository.QuoteRepository
@@ -21,14 +24,16 @@ internal class ProposalViewModel(
     private val userId: String,
     private val proposals: ProposalRepository,
     private val quotes: QuoteRepository,
-    private val orders: OrderCreator,
-    private val seedSamples: suspend (String) -> Unit = {},
+    private val acceptAndOrder: suspend (String, String) -> String,
     private val today: () -> LocalDate = { LocalDate.now() }
 ) : ViewModel() {
 
     private val saving = MutableStateFlow(false)
     private val error = MutableStateFlow<String?>(null)
     private val createdOrderId = MutableStateFlow<String?>(null)
+
+    val requests = quotes.observeRequests(userId)
+    val sent = proposals.observeByProducer(userId)
 
     val state: StateFlow<ProposalUiState> = combine(
         proposals.observeByBuyer(userId),
@@ -41,7 +46,11 @@ internal class ProposalViewModel(
         val quoteByRequest = quoteList.associateBy { it.requestId }
         ProposalUiState(
             isLoading = false,
-            proposals = list.filter { it.canBeDecidedOn(now) }.map { proposal ->
+            proposals = list.filter { candidate ->
+                candidate.canBeDecidedOn(now) && list.none {
+                    it.requestId == candidate.requestId && it.status == ProposalStatus.ACCEPTED
+                }
+            }.map { proposal ->
                 val quote = quoteByRequest[proposal.requestId]
                 ProposalItem(
                     proposal = proposal,
@@ -60,8 +69,7 @@ internal class ProposalViewModel(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ProposalUiState())
 
     fun accept(proposalId: String) = decide {
-        val accepted = proposals.accept(userId, proposalId)
-        orders.createFromProposal(userId, accepted)
+        acceptAndOrder(userId, proposalId)
     }
 
     fun reject(proposalId: String) = decide {
@@ -69,9 +77,16 @@ internal class ProposalViewModel(
         null
     }
 
-    /** TEMPORAL: solo para probar sin el lado del productor. */
-    fun loadSamples() = decide {
-        seedSamples(userId)
+    fun send(request: QuoteRequest, price: String, days: String, validUntil: String) = decide {
+        val cents = price.trim().replace(',', '.').toBigDecimalOrNull()?.movePointRight(2)
+            ?.longValueExact() ?: error("Precio inválido")
+        val duration = days.toIntOrNull() ?: error("Plazo inválido")
+        val now = System.currentTimeMillis()
+        proposals.create(userId, Proposal(
+            UUID.randomUUID().toString(), request.id, request.buyerId, request.producerId,
+            cents, Math.multiplyExact(cents, request.quantity.toLong()), duration, validUntil.trim(),
+            ProposalStatus.PENDING, now, now
+        ))
         null
     }
 

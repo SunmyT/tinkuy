@@ -28,7 +28,7 @@ class RoomCartRepositoryTest {
             val adjustedCheckoutId = withDatabase(name) { database ->
                 val cart = RoomCartRepository(database)
                 val initial = cart.observeByOwner("buyer-a").first()
-                assertEquals(2, initial.items.sumOf { it.quantity })
+                assertTrue(initial.items.isEmpty())
                 val first = async { cart.changeQuantity("buyer-a", Product.Alpaca, 1) }
                 val second = async { cart.changeQuantity("buyer-a", Product.Alpaca, 1) }
                 first.await()
@@ -44,11 +44,11 @@ class RoomCartRepositoryTest {
                 val cart = RoomCartRepository(database)
                 val adjusted = cart.observeByOwner("buyer-a").first()
                 assertEquals(adjustedCheckoutId, adjusted.checkoutId)
-                assertEquals(4, adjusted.items.sumOf { it.quantity })
+                assertEquals(2, adjusted.items.sumOf { it.quantity })
 
-                assertEquals(2, cart.observeByOwner("buyer-b").first().items.sumOf { it.quantity })
+                assertTrue(cart.observeByOwner("buyer-b").first().items.isEmpty())
                 val order = cart.checkout("buyer-a", adjusted.checkoutId)
-                assertEquals(4, order.units)
+                assertEquals(2, order.units)
                 assertTrue(cart.observeByOwner("buyer-a").first().items.isEmpty())
                 order.id
             }
@@ -72,9 +72,11 @@ class RoomCartRepositoryTest {
         val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         try {
             val cart = RoomCartRepository(database)
+            cart.changeQuantity("buyer-a", Product.Alpaca, 1)
             val initial = cart.observeByOwner("buyer-a").first()
             database.openHelper.writableDatabase.execSQL("""
-                CREATE TRIGGER block_cart_clear BEFORE DELETE ON cart_items
+                CREATE TRIGGER block_cart_clear BEFORE UPDATE OF sync_status ON cart_items
+                WHEN NEW.sync_status = 'PENDING_DELETE'
                 BEGIN
                     SELECT RAISE(ABORT, 'checkout rollback test');
                 END

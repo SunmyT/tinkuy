@@ -7,14 +7,24 @@ import com.proyecto.myapplicationtinkuy.data.local.entity.ProductEntity
 
 internal fun Product.toEntity() = ProductEntity(
     id = name,
-    title = title,
-    producer = producer,
-    region = region,
-    unitPrice = unitPrice,
-    category = category?.name,
+    ownerId = UNASSIGNED_OWNER,
+    categoryId = category?.categoryId(),
+    name = title,
     description = description,
-    photoName = name // la clave es el id del producto
+    priceCents = unitPrice * 100L,
+    stock = SEED_STOCK,
+    unit = SEED_UNIT,
+    imagePath = name, // la clave es el id del producto
+    isActive = true,
+    producer = producer,
+    region = region
 )
+
+/** El catálogo de ejemplo no tiene productor real; se asigna cuando exista el registro de productores. */
+internal const val UNASSIGNED_OWNER = "unassigned"
+private const val SEED_STOCK = 20
+private const val SEED_UNIT = "unidad"
+
 
 internal fun seedProducts(): List<ProductEntity> =
     Product.entries.map { it.toEntity() }

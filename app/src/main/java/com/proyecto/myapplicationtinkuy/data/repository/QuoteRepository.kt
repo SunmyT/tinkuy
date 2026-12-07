@@ -2,6 +2,9 @@ package com.proyecto.myapplicationtinkuy.data.repository
 
 import com.proyecto.myapplicationtinkuy.Product
 import com.proyecto.myapplicationtinkuy.data.local.dao.QuoteDao
+import com.proyecto.myapplicationtinkuy.data.local.dao.ProductDao
+import com.proyecto.myapplicationtinkuy.model.quote.QuoteRequest
+import com.proyecto.myapplicationtinkuy.model.quote.QuoteRequestStatus
 import com.proyecto.myapplicationtinkuy.data.local.entity.QuoteEntity
 import com.proyecto.myapplicationtinkuy.model.quote.MAX_QUOTE_NOTE_LENGTH
 import com.proyecto.myapplicationtinkuy.model.quote.ShopQuote
@@ -10,6 +13,8 @@ import kotlinx.coroutines.flow.map
 
 internal interface QuoteRepository {
     fun observeByOwner(ownerId: String): Flow<List<ShopQuote>>
+
+    fun observeRequests(uid: String): Flow<List<QuoteRequest>>
 
     suspend fun save(
         ownerId: String,
@@ -20,7 +25,18 @@ internal interface QuoteRepository {
     ): ShopQuote
 }
 
-internal class RoomQuoteRepository(private val dao: QuoteDao) : QuoteRepository {
+internal class RoomQuoteRepository(
+    private val dao: QuoteDao,
+    private val products: ProductDao? = null,
+    private val onChange: (String) -> Unit = {}
+) : QuoteRepository {
+    override fun observeRequests(uid: String): Flow<List<QuoteRequest>> =
+        dao.observeByParticipant(uid).map { rows ->
+            rows.map { row ->
+                QuoteRequest(row.requestId, row.ownerId, row.producerId, row.productId, row.quantity,
+                    row.note, QuoteRequestStatus.valueOf(row.status), row.createdAtMillis, row.updatedAt)
+            }
+        }
     override fun observeByOwner(ownerId: String): Flow<List<ShopQuote>> =
         dao.observeByOwner(ownerId).map { quotes -> quotes.map(QuoteEntity::toModel) }
 
@@ -34,6 +50,8 @@ internal class RoomQuoteRepository(private val dao: QuoteDao) : QuoteRepository 
         require(ownerId.isNotBlank() && requestId.isNotBlank())
         require(quantity > 0 && note.length <= MAX_QUOTE_NOTE_LENGTH)
 
+        val timestamp = System.currentTimeMillis()
+        val catalogProduct = products?.getById(product.name)
         dao.insert(
             QuoteEntity(
                 ownerId = ownerId,
@@ -43,9 +61,12 @@ internal class RoomQuoteRepository(private val dao: QuoteDao) : QuoteRepository 
                 producer = product.producer,
                 quantity = quantity,
                 note = note.trim(),
-                createdAtMillis = System.currentTimeMillis()
+                createdAtMillis = timestamp,
+                producerId = catalogProduct?.ownerId?.takeUnless { it == "unassigned" }.orEmpty(),
+                updatedAt = timestamp
             )
         )
+        onChange(ownerId)
         return checkNotNull(dao.find(ownerId, requestId)).toModel()
     }
 }

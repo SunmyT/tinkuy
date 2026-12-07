@@ -7,8 +7,10 @@ import com.google.firebase.auth.FirebaseAuthInvalidUserException
 import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import com.google.firebase.auth.FirebaseAuthWeakPasswordException
 import com.google.firebase.auth.UserProfileChangeRequest
-import com.proyecto.myapplicationtinkuy.data.await
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.tasks.await
 
 class FirebaseAuthRepository(
     private val auth: FirebaseAuth = FirebaseAuth.getInstance()
@@ -17,36 +19,49 @@ class FirebaseAuthRepository(
     override val currentUser: AuthUser?
         get() = auth.currentUser?.let { AuthUser(it.uid, it.displayName, it.email, it.isEmailVerified) }
 
+    override val session = callbackFlow {
+        val listener = FirebaseAuth.AuthStateListener { trySend(currentUser) }
+        auth.addAuthStateListener(listener)
+        awaitClose { auth.removeAuthStateListener(listener) }
+    }
+
     override suspend fun login(email: String, password: String) = safe {
         auth.signInWithEmailAndPassword(email, password).await()
+        Unit
     }
 
     override suspend fun register(
         name: String, surname: String, email: String, password: String
     ) = safe {
-        val user = auth.createUserWithEmailAndPassword(email, password).await().user
-        // Si estos dos pasos fallan, la cuenta ya existe: no se muestra error.
-        runCatching {
-            user?.updateProfile(
+        val user = checkNotNull(auth.createUserWithEmailAndPassword(email, password).await().user)
+        try {
+            user.updateProfile(
                 UserProfileChangeRequest.Builder()
                     .setDisplayName("$name $surname".trim())
                     .build()
-            )?.await()
-            user?.sendEmailVerification()?.await()
+            ).await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // El perfil de Room conserva los datos del registro.
         }
+        user.uid
     }
 
     override suspend fun sendPasswordReset(email: String) = safe {
         auth.sendPasswordResetEmail(email).await()
+        Unit
     }
 
     override suspend fun sendEmailVerification() = safe {
-        auth.currentUser?.sendEmailVerification()?.await()
+        checkNotNull(auth.currentUser).sendEmailVerification().await()
+        Unit
     }
 
     override suspend fun isEmailVerified(): Boolean = try {
-        auth.currentUser?.reload()?.await()
-        auth.currentUser?.isEmailVerified == true
+        val user = checkNotNull(auth.currentUser)
+        user.reload().await()
+        auth.currentUser?.takeIf { it.uid == user.uid }?.isEmailVerified == true
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -55,9 +70,8 @@ class FirebaseAuthRepository(
 
     override fun logout() = auth.signOut()
 
-    private suspend fun safe(block: suspend () -> Unit): Result<Unit> = try {
-        block()
-        Result.success(Unit)
+    private suspend fun <T> safe(block: suspend () -> T): Result<T> = try {
+        Result.success(block())
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {

@@ -3,7 +3,14 @@ package com.proyecto.myapplicationtinkuy
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.proyecto.myapplicationtinkuy.data.MarketplaceRepositories
 import com.proyecto.myapplicationtinkuy.data.local.AppDatabase
+import com.proyecto.myapplicationtinkuy.data.local.entity.QuoteEntity
+import com.proyecto.myapplicationtinkuy.model.order.OrderSourceType
+import com.proyecto.myapplicationtinkuy.model.quote.Proposal
+import com.proyecto.myapplicationtinkuy.model.quote.ProposalStatus
+import com.proyecto.myapplicationtinkuy.sync.SyncStatus
+import kotlinx.coroutines.async
 import com.proyecto.myapplicationtinkuy.data.repository.RoomQuoteRepository
 import java.util.UUID
 import kotlinx.coroutines.flow.first
@@ -46,6 +53,43 @@ class RoomQuoteRepositoryTest {
             context.deleteDatabase(name)
         }
         Unit
+    }
+
+    @Test
+    fun proposalAcceptanceRollsBackAndConcurrentRetriesReuseThePendingOrder() = runBlocking {
+        val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        try {
+            database.quoteDao().insert(QuoteEntity(
+                "buyer-a", "request-a", "external-product", "Textil", "Productor", 2, "",
+                1L, producerId = "producer-a"
+            ))
+            val repositories = MarketplaceRepositories(database)
+            val proposal = Proposal(
+                UUID.randomUUID().toString(), "request-a", "buyer-a", "producer-a",
+                2550, 5100, 3, "2099-01-01", ProposalStatus.PENDING, 1L, 1L
+            )
+            repositories.proposals.create("producer-a", proposal)
+            val sqlite = database.openHelper.writableDatabase
+            sqlite.execSQL("""
+                CREATE TRIGGER block_order BEFORE INSERT ON orders
+                BEGIN SELECT RAISE(ABORT, 'failed to persist test order'); END
+            """.trimIndent())
+            assertTrue(runCatching { repositories.acceptProposal("buyer-a", proposal.id) }.isFailure)
+            assertEquals(ProposalStatus.PENDING, repositories.proposals.observeByBuyer("buyer-a").first().single().status)
+            sqlite.execSQL("DROP TRIGGER block_order")
+
+            val first = async { repositories.acceptProposal("buyer-a", proposal.id) }
+            val second = async { repositories.acceptProposal("buyer-a", proposal.id) }
+            assertEquals(first.await(), second.await())
+            val order = repositories.orders.observeByOwner("buyer-a").first().single()
+            assertEquals(proposal.id, order.sourceId)
+            assertEquals(OrderSourceType.PROPOSAL, order.sourceType)
+            assertEquals(SyncStatus.PENDING_CREATE, order.syncStatus)
+            assertEquals(5100L, order.totalCents)
+            assertEquals("external-product", order.items.single().productId)
+        } finally {
+            database.close()
+        }
     }
 
     private suspend fun <T> withDatabase(name: String, test: suspend (AppDatabase) -> T): T {
