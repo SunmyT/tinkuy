@@ -2,7 +2,7 @@ package com.proyecto.myapplicationtinkuy.ui.quote
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.proyecto.myapplicationtinkuy.Product
+import com.proyecto.myapplicationtinkuy.model.catalog.CatalogProduct
 import com.proyecto.myapplicationtinkuy.data.repository.QuoteRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -15,7 +15,7 @@ internal class QuoteViewModel(private val uid: String?, private val quotes: Quot
     private val write = MutableStateFlow(QuoteWriteState())
     val state = write.asStateFlow()
 
-    fun save(id: String, product: Product, quantity: Int, details: String, saved: () -> Unit) {
+    fun save(id: String, product: CatalogProduct, quantity: Int, details: String, saved: () -> Unit) {
         if (write.value.saving) return
         val buyer = uid ?: run {
             write.value = QuoteWriteState(error = "Inicia sesión para guardar tu solicitud.")
@@ -24,7 +24,7 @@ internal class QuoteViewModel(private val uid: String?, private val quotes: Quot
         write.value = QuoteWriteState(saving = true)
         viewModelScope.launch {
             try {
-                quotes.save(buyer, id, product, quantity, details)
+                quotes.save(buyer, id, product.id, quantity, details)
                 write.value = QuoteWriteState()
                 saved()
             } catch (e: CancellationException) {

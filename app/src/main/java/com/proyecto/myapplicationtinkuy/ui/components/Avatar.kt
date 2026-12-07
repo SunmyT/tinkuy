@@ -18,7 +18,8 @@ import androidx.compose.ui.unit.dp
 @Composable
 internal fun Avatar(
     modifier: Modifier,
-    person: Boolean = true
+    person: Boolean = true,
+    photoPath: String? = null
 ) {
     Box(
         modifier
@@ -26,8 +27,9 @@ internal fun Avatar(
             .background(Color(0xFFDCE0E4)),
         contentAlignment = Alignment.Center
     ) {
+        CloudPhoto(photoPath, Modifier.fillMaxSize()) { imageModifier ->
         if (person) {
-            Canvas(Modifier.fillMaxSize()) {
+            Canvas(imageModifier) {
                 drawCircle(
                     Color.White,
                     size.minDimension * 0.18f,
@@ -47,6 +49,7 @@ internal fun Avatar(
                     .padding(29.dp),
                 true
             )
+        }
         }
     }
 }

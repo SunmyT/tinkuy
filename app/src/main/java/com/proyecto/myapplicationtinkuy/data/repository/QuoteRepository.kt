@@ -1,6 +1,5 @@
 package com.proyecto.myapplicationtinkuy.data.repository
 
-import com.proyecto.myapplicationtinkuy.Product
 import com.proyecto.myapplicationtinkuy.data.local.dao.QuoteDao
 import com.proyecto.myapplicationtinkuy.data.local.dao.ProductDao
 import com.proyecto.myapplicationtinkuy.model.quote.QuoteRequest
@@ -19,7 +18,7 @@ internal interface QuoteRepository {
     suspend fun save(
         ownerId: String,
         requestId: String,
-        product: Product,
+        productId: String,
         quantity: Int,
         note: String
     ): ShopQuote
@@ -27,7 +26,7 @@ internal interface QuoteRepository {
 
 internal class RoomQuoteRepository(
     private val dao: QuoteDao,
-    private val products: ProductDao? = null,
+    private val products: ProductDao,
     private val onChange: (String) -> Unit = {}
 ) : QuoteRepository {
     override fun observeRequests(uid: String): Flow<List<QuoteRequest>> =
@@ -43,7 +42,7 @@ internal class RoomQuoteRepository(
     override suspend fun save(
         ownerId: String,
         requestId: String,
-        product: Product,
+        productId: String,
         quantity: Int,
         note: String
     ): ShopQuote {
@@ -51,18 +50,22 @@ internal class RoomQuoteRepository(
         require(quantity > 0 && note.length <= MAX_QUOTE_NOTE_LENGTH)
 
         val timestamp = System.currentTimeMillis()
-        val catalogProduct = products?.getById(product.name)
+        dao.find(ownerId, requestId)?.let { saved ->
+            require(saved.productId == productId)
+            return saved.toModel()
+        }
+        val catalogProduct = requireCommercialProduct(products.getById(productId), ownerId)
         dao.insert(
             QuoteEntity(
                 ownerId = ownerId,
                 requestId = requestId,
-                productId = product.name,
-                title = product.title,
-                producer = product.producer,
+                productId = catalogProduct.id,
+                title = catalogProduct.name,
+                producer = catalogProduct.producer,
                 quantity = quantity,
                 note = note.trim(),
                 createdAtMillis = timestamp,
-                producerId = catalogProduct?.ownerId?.takeUnless { it == "unassigned" }.orEmpty(),
+                producerId = catalogProduct.ownerId,
                 updatedAt = timestamp
             )
         )

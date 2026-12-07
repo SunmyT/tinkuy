@@ -25,7 +25,7 @@ internal class ProposalViewModel(
     private val proposals: ProposalRepository,
     private val quotes: QuoteRepository,
     private val acceptAndOrder: suspend (String, String) -> String,
-    private val today: () -> LocalDate = { LocalDate.now() }
+    private val today: () -> LocalDate = { LocalDate.now(java.time.ZoneId.of("America/Lima")) }
 ) : ViewModel() {
 
     private val saving = MutableStateFlow(false)

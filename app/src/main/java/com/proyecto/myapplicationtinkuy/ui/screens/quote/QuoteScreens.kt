@@ -1,5 +1,6 @@
 package com.proyecto.myapplicationtinkuy.ui.screens.quote
 
+import com.proyecto.myapplicationtinkuy.model.catalog.CatalogProduct
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -34,7 +35,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.proyecto.myapplicationtinkuy.Product
 import com.proyecto.myapplicationtinkuy.Screen
 import com.proyecto.myapplicationtinkuy.model.quote.MAX_QUOTE_NOTE_LENGTH
 import com.proyecto.myapplicationtinkuy.model.quote.ShopQuote
@@ -52,16 +52,16 @@ import java.util.UUID
 
 @Composable
 internal fun QuoteScreen(
-    product: Product,
+    product: CatalogProduct,
     go: (Screen) -> Unit,
     isSaving: Boolean,
     error: String?,
     onSave: (requestId: String, quantity: Int, note: String) -> Unit
 ) = Page(Screen.Quote, go) {
-    var quantityText by rememberSaveable(product.name) { mutableStateOf("1") }
-    var note by rememberSaveable(product.name) { mutableStateOf("") }
-    var requestId by rememberSaveable(product.name) { mutableStateOf(UUID.randomUUID().toString()) }
-    var attempted by rememberSaveable(product.name) { mutableStateOf(false) }
+    var quantityText by rememberSaveable(product.id) { mutableStateOf("1") }
+    var note by rememberSaveable(product.id) { mutableStateOf("") }
+    var requestId by rememberSaveable(product.id) { mutableStateOf(UUID.randomUUID().toString()) }
+    var attempted by rememberSaveable(product.id) { mutableStateOf(false) }
     val quantity = quantityText.trim().toIntOrNull()?.takeIf { it > 0 }
     val quantityError = attempted && quantity == null
 
@@ -78,8 +78,8 @@ internal fun QuoteScreen(
             ) {
                 Thumb(product, Modifier.size(70.dp).clip(RoundedCornerShape(10.dp)))
                 Column {
-                    Text(product.title, style = MaterialTheme.typography.titleMedium, color = Ink)
-                    Text(product.maker, style = MaterialTheme.typography.bodyMedium, color = Muted)
+                    Text(product.name, style = MaterialTheme.typography.titleMedium, color = Ink)
+                    Text(listOf(product.producer, product.region).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = Muted)
                 }
             }
 

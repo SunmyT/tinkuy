@@ -4,6 +4,11 @@ import androidx.room.withTransaction
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.Source
+import com.google.firebase.Timestamp
+import com.proyecto.myapplicationtinkuy.BuildConfig
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.Date
 import com.proyecto.myapplicationtinkuy.data.auth.AuthRepository
 import com.proyecto.myapplicationtinkuy.data.local.AppDatabase
 import com.proyecto.myapplicationtinkuy.data.local.entity.CartEntity
@@ -84,27 +89,49 @@ internal class SunmySync @Inject constructor(
             }
             if (changed) dao.setCheckoutId(uid, checkoutId())
         }
+        if (BuildConfig.COMMERCIAL_SYNC_ENABLED) {
+            for ((product, copies) in incoming.groupBy { it.productId }.filterValues { it.size > 1 }) {
+                if (auth.currentUser?.uid != uid) return
+                val winner = copies.maxWith(compareBy({ it.updatedAt }, { it.id }))
+                val current = dao.findByOwner(uid)?.items?.firstOrNull { it.productId == product }
+                if (current != winner) continue
+                for (stale in copies.filter { it.id != winner.id }) {
+                    if (auth.currentUser?.uid != uid) return
+                    firestore.runTransaction { tx ->
+                        val keep = tx.get(remote.document(winner.id))
+                        val removeRef = remote.document(stale.id)
+                        val remove = tx.get(removeRef)
+                        if (keep.exists() && remove.exists() &&
+                            keep.getString("userId") == uid && remove.getString("userId") == uid &&
+                            keep.getString("productId") == product && remove.getString("productId") == product &&
+                            keep.getLong("updatedAt") == winner.updatedAt && remove.getLong("updatedAt") == stale.updatedAt &&
+                            keep.getLong("quantity") == winner.quantity.toLong() &&
+                            remove.getLong("quantity") == stale.quantity.toLong()) tx.delete(removeRef)
+                    }.await()
+                }
+            }
+        }
     }
 
     private suspend fun syncQuotes(uid: String) {
         val dao = database.quoteDao()
         val remote = firestore.collection("quoteRequests")
+        val known = participantDocuments("quoteRequests", uid).associateBy { it.id }
         for (quote in dao.pending(uid)) {
             if (auth.currentUser?.uid != uid) return
             val document = remote.document(quote.requestId)
-            val acknowledged = firestore.runTransaction { transaction ->
-                val existing = transaction.get(document)
-                if (existing.exists()) return@runTransaction existing.getString("buyerId") == uid &&
-                    existing.getString("producerId") == quote.producerId &&
-                    existing.getString("productId") == quote.productId
-                transaction.set(document, mapOf(
+            val existing = known[quote.requestId]
+            if (existing == null) {
+                document.set(mapOf(
                 "id" to quote.requestId, "buyerId" to uid, "producerId" to quote.producerId,
                 "productId" to quote.productId, "quantity" to quote.quantity, "details" to quote.note,
                 "status" to quote.status, "createdAt" to quote.createdAtMillis, "updatedAt" to quote.updatedAt
-                ))
-                true
-            }.await()
-            if (!acknowledged) continue
+                )).await()
+            } else if (existing.getString("buyerId") != uid ||
+                existing.getString("producerId") != quote.producerId ||
+                existing.getString("productId") != quote.productId ||
+                existing.getLong("quantity") != quote.quantity.toLong() ||
+                existing.getString("details") != quote.note) continue
             database.withTransaction {
                 if (dao.find(uid, quote.requestId) == quote) dao.upsert(quote.copy(syncStatus = "SYNCED"))
             }
@@ -137,6 +164,7 @@ internal class SunmySync @Inject constructor(
     private suspend fun syncProposals(uid: String) {
         val dao = database.proposalDao()
         val remote = firestore.collection("proposals")
+        val known = participantDocuments("proposals", uid).associateBy { it.id }
         for (proposal in dao.pending(uid)) {
             if (auth.currentUser?.uid != uid) return
             // Acceptance stays local until the server can validate and create the order.
@@ -145,28 +173,32 @@ internal class SunmySync @Inject constructor(
             val request = database.quoteDao().find(proposal.buyerId, proposal.requestId) ?: continue
             if (request.producerId != proposal.producerId || request.syncStatus != "SYNCED") continue
             val document = remote.document(proposal.id)
-            val acknowledged = firestore.runTransaction { transaction ->
-                val existing = transaction.get(document)
+            val existing = known[proposal.id]
+            if (existing != null) {
                 val status = existing.getString("status")
-                if (existing.exists()) {
-                    check(existing.getString("buyerId") == proposal.buyerId &&
-                        existing.getString("producerId") == proposal.producerId &&
-                        existing.getString("requestId") == proposal.requestId)
-                    if (status == proposal.status) return@runTransaction true
-                    if (status != "PENDING" || proposal.status == "PENDING") return@runTransaction false
-                } else {
-                    check(proposal.producerId == uid && proposal.status == "PENDING")
+                if (existing.getString("buyerId") != proposal.buyerId ||
+                    existing.getString("producerId") != proposal.producerId ||
+                    existing.getString("requestId") != proposal.requestId ||
+                    existing.getLong("unitPriceCents") != proposal.unitPriceCents ||
+                    existing.getLong("totalCents") != proposal.totalCents ||
+                    existing.getString("validUntil") != proposal.validUntil) continue
+                if (status != proposal.status) {
+                    if (status != "PENDING" || proposal.status != "REJECTED") continue
+                    document.update("status", proposal.status).await()
                 }
-                transaction.set(document, mapOf(
+            } else {
+                if (proposal.producerId != uid || proposal.status != "PENDING") continue
+                val expiry = LocalDate.parse(proposal.validUntil).plusDays(1)
+                    .atStartOfDay(ZoneId.of("America/Lima")).toInstant()
+                document.set(mapOf(
                     "id" to proposal.id, "requestId" to proposal.requestId, "buyerId" to proposal.buyerId,
                     "producerId" to proposal.producerId, "unitPriceCents" to proposal.unitPriceCents,
                     "totalCents" to proposal.totalCents, "estimatedDays" to proposal.estimatedDays,
-                    "validUntil" to proposal.validUntil, "status" to proposal.status,
+                    "validUntil" to proposal.validUntil, "expiresAt" to Timestamp(Date.from(expiry)),
+                    "status" to proposal.status,
                     "createdAt" to proposal.createdAt, "updatedAt" to proposal.updatedAt
-                ))
-                true
-            }.await()
-            if (!acknowledged) continue
+                )).await()
+            }
             database.withTransaction {
                 if (dao.find(proposal.id, uid) == proposal) dao.upsert(proposal.copy(syncStatus = "SYNCED"))
             }

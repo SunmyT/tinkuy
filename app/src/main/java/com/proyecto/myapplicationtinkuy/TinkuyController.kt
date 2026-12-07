@@ -31,7 +31,7 @@ internal class TinkuyController(
     catalogCategoryState: MutableState<Category>,
     homeQueryState: MutableState<String>,
     catalogQueryState: MutableState<String>,
-    productState: MutableState<Product>,
+    productState: MutableState<String>,
     orderFilterState: MutableState<OrderFilter>,
     selectedOrderState: MutableState<String>,
     private val repositories: MarketplaceRepositories,
@@ -44,7 +44,7 @@ internal class TinkuyController(
     var catalogCategory by catalogCategoryState
     var homeQuery by homeQueryState
     var catalogQuery by catalogQueryState
-    var product by productState
+    var productId by productState
         private set
     var orderFilter by orderFilterState
     private var selectedOrderId by selectedOrderState
@@ -94,8 +94,15 @@ internal class TinkuyController(
         }
     }
 
-    fun openProduct(selected: Product) {
-        product = selected
+    fun resetForModeChange() {
+        history = arrayListOf(Screen.Profile.name)
+        selectedOrderId = ""
+        orderFilter = OrderFilter.All
+        clearErrors()
+    }
+
+    fun openProduct(selected: com.proyecto.myapplicationtinkuy.model.catalog.CatalogProduct) {
+        productId = selected.id
         navigate(Screen.Detail)
     }
 
@@ -111,9 +118,9 @@ internal class TinkuyController(
         if (screen == Screen.Cart) navigate(Screen.OrderDone)
     }
 
-    fun setFavorite(product: Product, selected: Boolean) {
+    fun setFavorite(productId: String, selected: Boolean) {
         runWrite(MarketplaceWrite.Favorite, "No pudimos actualizar tus favoritos.") { ownerId ->
-            repositories.buyer.setFavorite(ownerId, product.name, selected)
+            repositories.buyer.setFavorite(ownerId, productId, selected)
         }
     }
 
@@ -186,7 +193,7 @@ internal fun rememberTinkuyController(
     val catalogCategory = rememberSaveable { mutableStateOf(Category.All) }
     val homeQuery = rememberSaveable { mutableStateOf("") }
     val catalogQuery = rememberSaveable { mutableStateOf("") }
-    val product = rememberSaveable { mutableStateOf(Product.Alpaca) }
+    val product = rememberSaveable { mutableStateOf("") }
     val orderFilter = rememberSaveable { mutableStateOf(OrderFilter.All) }
     val selectedOrder = rememberSaveable { mutableStateOf("") }
     return remember(repositories, scope) {

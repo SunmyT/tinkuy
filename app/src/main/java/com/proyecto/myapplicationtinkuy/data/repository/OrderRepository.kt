@@ -29,7 +29,7 @@ internal interface OrderRepository {
     suspend fun updateStatus(orderId: String, next: OrderStatus, actorId: String): ShopOrder
 
     fun observeEvents(orderId: String): Flow<List<OrderEvent>>
+    fun observeParticipantOrders(uid: String): Flow<List<ShopOrder>>
+    fun observeParticipantEvents(uid: String, orderId: String): Flow<List<OrderEvent>>
 
-    /** Atajo existente: deduce el origen a partir del identificador de la solicitud. */
-    suspend fun createPending(ownerId: String, requestId: String, items: List<ShopOrderItem>): ShopOrder
 }

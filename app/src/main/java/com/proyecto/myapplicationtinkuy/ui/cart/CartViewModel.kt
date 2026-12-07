@@ -2,7 +2,6 @@ package com.proyecto.myapplicationtinkuy.ui.cart
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.proyecto.myapplicationtinkuy.Product
 import com.proyecto.myapplicationtinkuy.data.repository.CartRepository
 import com.proyecto.myapplicationtinkuy.model.cart.CartSnapshot
 import com.proyecto.myapplicationtinkuy.model.order.ShopOrder
@@ -35,7 +34,7 @@ internal class CartViewModel(private val uid: String?, private val cart: CartRep
     ) { current, operation -> operation.copy(snapshot = current) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CartUiState())
 
-    fun change(product: Product, delta: Int, saved: () -> Unit = {}) =
+    fun change(product: String, delta: Int, saved: () -> Unit = {}) =
         perform("No pudimos actualizar el carrito.") { owner ->
             cart.changeQuantity(owner, product, delta)
             saved()
@@ -59,6 +58,8 @@ internal class CartViewModel(private val uid: String?, private val cart: CartRep
                 write.value = CartUiState()
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: IllegalArgumentException) {
+                write.value = CartUiState(error = e.message ?: message)
             } catch (_: Exception) {
                 write.value = CartUiState(error = message)
             }

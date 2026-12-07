@@ -57,12 +57,13 @@ internal fun OrdersScreen(
     onOpen: (ShopOrder) -> Unit,
     go: (Screen) -> Unit,
     onBack: () -> Unit,
-    historyMessage: String? = null
+    historyMessage: String? = null,
+    title: String = "Mis pedidos"
 ) = Page(Screen.Orders, go) {
     val visibleOrders = orders.filter { filter.matches(it.status) }
 
     Column(Modifier.fillMaxSize()) {
-        Header("Mis pedidos", back = onBack)
+        Header(title, back = onBack)
 
         if (historyMessage != null) {
             Text(historyMessage, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = Muted)
@@ -186,7 +187,8 @@ private fun OrderCard(order: ShopOrder, onOpen: () -> Unit) {
                     )
                 }
 
-                OrderBadge(order.status)
+                if (order.syncStatus == com.proyecto.myapplicationtinkuy.sync.SyncStatus.SYNCED) OrderBadge(order.status)
+                else Text(if (order.lastSyncError == null) "Pendiente de sincronizar" else "Requiere revisión")
             }
 
             HorizontalDivider(color = Line)

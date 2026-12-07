@@ -33,13 +33,14 @@ class RoomOrderRepositoryTest {
         try {
             val order = withDatabase(name) { database ->
                 val repo = RoomOrderRepository(database)
-                val first = async { repo.createPending("buyer-a", "checkout-1", items) }
-                val retry = async { repo.createPending("buyer-a", "checkout-1", items) }
+                val first = async { repo.create("buyer-a", "producer-1", com.proyecto.myapplicationtinkuy.model.order.OrderSourceType.CART, "checkout-1", items) }
+                val retry = async { repo.create("buyer-a", "producer-1", com.proyecto.myapplicationtinkuy.model.order.OrderSourceType.CART, "checkout-1", items) }
                 val saved = first.await()
                 assertEquals(saved.id, retry.await().id)
                 UUID.fromString(saved.id) // el ID es un UUID de texto
                 assertEquals(OrderStatus.PENDING, saved.status)
-                assertNotEquals(saved.id, repo.createPending("buyer-b", "checkout-1", items).id)
+                assertNotEquals(saved.id, repo.create("buyer-b", "producer-1",
+                    com.proyecto.myapplicationtinkuy.model.order.OrderSourceType.CART, "checkout-1", items).id)
                 saved
             }
             withDatabase(name) { database ->
@@ -88,7 +89,8 @@ class RoomOrderRepositoryTest {
         try {
             withDatabase(name) { database ->
                 val repo = RoomOrderRepository(database)
-                val order = repo.createPending("buyer-a", "checkout-1", listOf(ShopOrderItem(Product.Coffee, 1)))
+                val order = repo.create("buyer-a", "producer-1", com.proyecto.myapplicationtinkuy.model.order.OrderSourceType.CART,
+                    "checkout-1", listOf(ShopOrderItem(Product.Coffee, 1)))
                 assertEquals(OrderStatus.PENDING, order.status)
                 assertEquals(SyncStatus.PENDING_CREATE, order.syncStatus)
 
@@ -102,7 +104,8 @@ class RoomOrderRepositoryTest {
 
                 var current = order
                 listOf(OrderStatus.CONFIRMED, OrderStatus.IN_PRODUCTION, OrderStatus.SHIPPED, OrderStatus.DELIVERED)
-                    .forEach { next -> current = repo.updateStatus(order.id, next, "producer-1") }
+                    .forEach { next -> current = repo.updateStatus(order.id, next,
+                        if (next == OrderStatus.DELIVERED) "buyer-a" else "producer-1") }
                 assertEquals(OrderStatus.DELIVERED, current.status)
                 // Nunca llegó a Firestore, así que sigue siendo una creación pendiente.
                 assertEquals(SyncStatus.PENDING_CREATE, current.syncStatus)
@@ -113,7 +116,7 @@ class RoomOrderRepositoryTest {
                     events.map { it.from }
                 )
                 assertEquals(OrderStatus.DELIVERED, events.last().to)
-                assertEquals("producer-1", events.last().actorId)
+                assertEquals("buyer-a", events.last().actorId)
                 assertEquals("buyer-a", events.first().actorId)
 
                 try {
@@ -136,7 +139,8 @@ class RoomOrderRepositoryTest {
         try {
             withDatabase(name) { database ->
                 val repo = RoomOrderRepository(database)
-                val order = repo.createPending("buyer-a", "checkout-1", listOf(ShopOrderItem(Product.Coffee, 1)))
+                val order = repo.create("buyer-a", "producer-1", com.proyecto.myapplicationtinkuy.model.order.OrderSourceType.CART,
+                    "checkout-1", listOf(ShopOrderItem(Product.Coffee, 1)))
                 database.orderDao().updateStatus(order.id, OrderStatus.PENDING.name, SyncStatus.SYNCED.name)
 
                 val updated = repo.updateStatus(order.id, OrderStatus.CANCELED, "buyer-a")
@@ -190,7 +194,8 @@ class RoomOrderRepositoryTest {
             withDatabase(name) { database ->
                 assertEquals("Tejido", database.productDao().getById("Alpaca")?.name)
                 val orders = RoomOrderRepository(database)
-                orders.createPending("buyer-a", "migrated", listOf(ShopOrderItem(Product.Alpaca, 1)))
+                orders.create("buyer-a", "producer-1", com.proyecto.myapplicationtinkuy.model.order.OrderSourceType.CART,
+                    "migrated", listOf(ShopOrderItem(Product.Alpaca, 1)))
                 assertEquals(85, orders.observeByOwner("buyer-a").first().single().total)
                 assertEquals(1, database.productDao().count())
             }
@@ -206,7 +211,7 @@ class RoomOrderRepositoryTest {
                 AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4,
                 AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7,
                 AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10,
-                AppDatabase.MIGRATION_10_11
+                AppDatabase.MIGRATION_10_11, AppDatabase.MIGRATION_11_12, AppDatabase.MIGRATION_4_12, AppDatabase.MIGRATION_12_13
             )
             .build()
         return try {

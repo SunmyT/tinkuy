@@ -215,6 +215,7 @@ class OrderMigrationTest {
                 migrateOrderMoneyToV6(migrated)
                 migrateOrderOriginToV7(migrated)
                 migrateOrderEventsToV8(migrated)
+                com.proyecto.myapplicationtinkuy.data.local.migration.migrateOrderSyncToV13(migrated)
                 for (table in listOf("orders", "order_items", "order_events")) {
                     assertEquals("Columnas de $table", describeColumns(expected, table), describeColumns(migrated, table))
                     assertEquals("Índices de $table", describeIndices(expected, table), describeIndices(migrated, table))
@@ -248,7 +249,7 @@ class OrderMigrationTest {
                     legacy.version = 4
                 }
                 val room = Room.databaseBuilder(context, AppDatabase::class.java, name)
-                    .addMigrations(AppDatabase.MIGRATION_4_12)
+                    .addMigrations(AppDatabase.MIGRATION_4_12, AppDatabase.MIGRATION_12_13)
                     .build()
                 try {
                         val db = room.openHelper.writableDatabase

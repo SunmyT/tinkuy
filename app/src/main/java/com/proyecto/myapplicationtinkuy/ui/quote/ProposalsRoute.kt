@@ -6,7 +6,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -26,7 +30,8 @@ internal fun ProposalsRoute(
     orders: List<ShopOrder>,
     go: (Screen) -> Unit,
     openOrder: (ShopOrder) -> Unit,
-    dismissed: Set<String>
+    dismissed: Set<String>,
+    producerMode: Boolean
 ) {
     if (ownerId == null) {
         Page(Screen.Proposals, go) {
@@ -50,7 +55,7 @@ internal fun ProposalsRoute(
             }
         }
     }
-    val vm: ProposalViewModel = viewModel(key = "proposals-$ownerId", factory = factory)
+    val vm: ProposalViewModel = viewModel(key = "proposals-$ownerId-$producerMode", factory = factory)
     val state by vm.state.collectAsStateWithLifecycle()
 
     // Cuando el pedido nuevo aparece en Room, abrimos su seguimiento.
@@ -62,11 +67,20 @@ internal fun ProposalsRoute(
         }
     }
 
-    val requests by vm.requests.collectAsStateWithLifecycle(initialValue = emptyList())
-    val sent by vm.sent.collectAsStateWithLifecycle(initialValue = emptyList())
+    var attempts by remember { mutableIntStateOf(0) }
+    val producerData = if (producerMode) {
+        val source = remember(vm, attempts) {
+            combine(vm.requests, vm.sent) { requests, sent ->
+                Result.success(requests.filter { it.producerId == ownerId } to sent)
+            }.catch { emit(Result.failure(it)) }
+        }
+        source.collectAsStateWithLifecycle(initialValue = null).value
+    } else null
+    val data = producerData?.getOrNull()
     ProposalsScreen(
         go, state.copy(proposals = state.proposals.filter { !it.proposal.id.startsWith("sample-") && it.proposal.id !in dismissed &&
-            it.product?.name !in dismissed }), vm::accept, vm::reject,
-        requests.filter { it.producerId == ownerId }, sent, vm::send
+            it.product?.name !in dismissed }.takeUnless { producerMode }.orEmpty()), vm::accept, vm::reject,
+        data?.first.orEmpty(), data?.second.orEmpty(), vm::send,
+        producerMode, producerData == null, producerData?.isFailure == true, { attempts++ }
     )
 }

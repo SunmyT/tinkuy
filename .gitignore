@@ -9,3 +9,9 @@
 .cxx
 .DS_Store
 google-services.json
+/.kotlin/
+*.apk
+firebase-debug.log*
+firestore-debug.log*
+ui-debug.log*
+/firebase-export-*/

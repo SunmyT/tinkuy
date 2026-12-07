@@ -53,25 +53,37 @@ internal fun ProposalsScreen(
     onReject: (String) -> Unit,
     incoming: List<QuoteRequest>,
     sent: List<Proposal>,
-    onSend: (QuoteRequest, String, String, String) -> Unit
-) = Page(Screen.Proposals, go) {
+    onSend: (QuoteRequest, String, String, String) -> Unit,
+    producerMode: Boolean,
+    producerLoading: Boolean,
+    producerLoadFailed: Boolean,
+    onRetry: () -> Unit
+) = Page(if (producerMode) Screen.ProducerQuotes else Screen.Proposals, go) {
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     val detail = state.proposals.firstOrNull { it.proposal.id == selectedId }
     val enabled = !state.isSaving
     var replyTo by rememberSaveable { mutableStateOf<String?>(null) }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Header("Propuestas recibidas") { go(Screen.History) }
+        Header(if (producerMode) "Solicitudes recibidas" else "Propuestas recibidas") { go(Screen.History) }
         state.error?.let {
             Text(it, Modifier.padding(horizontal = 23.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.error)
         }
-        when {
+        val openRequests = incoming.filter { it.status == QuoteRequestStatus.PENDING || it.status == QuoteRequestStatus.PROPOSED }
+        if (producerMode) when {
+            producerLoading -> Text("Cargando solicitudes…", Modifier.padding(24.dp), color = Muted)
+            producerLoadFailed -> Column(Modifier.padding(24.dp)) {
+                Text("No pudimos cargar las solicitudes.")
+                TextButton(onClick = onRetry) { Text("Reintentar") }
+            }
+            openRequests.isEmpty() -> Text("No tienes solicitudes pendientes.", Modifier.padding(24.dp), color = Muted)
+        } else when {
             state.isLoading -> Text("Cargando propuestas…", Modifier.padding(24.dp), color = Muted)
             state.isEmpty -> Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("No tienes propuestas por revisar.", color = Muted)
             }
         }
-        incoming.filter { it.status == QuoteRequestStatus.PENDING || it.status == QuoteRequestStatus.PROPOSED }.forEach { request ->
+        openRequests.forEach { request ->
             Column(Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) {
                 Text("Solicitud recibida: ${request.productId} · ${request.quantity} unidades")
                 Text(request.details)
@@ -81,7 +93,7 @@ internal fun ProposalsScreen(
         if (sent.isNotEmpty()) Text("Tus propuestas", Modifier.padding(24.dp))
         sent.forEach { proposal ->
             val status = when (proposal.status) {
-                ProposalStatus.PENDING -> "Pendiente de respuesta"
+                ProposalStatus.PENDING -> "Pendiente"
                 ProposalStatus.ACCEPTED -> "Aceptada"
                 ProposalStatus.REJECTED -> "Rechazada"
                 ProposalStatus.EXPIRED -> "Vencida"

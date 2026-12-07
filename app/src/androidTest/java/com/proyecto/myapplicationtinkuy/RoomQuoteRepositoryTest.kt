@@ -1,6 +1,7 @@
 package com.proyecto.myapplicationtinkuy
 
 import androidx.room.Room
+import com.proyecto.myapplicationtinkuy.data.mapper.toEntity
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.proyecto.myapplicationtinkuy.data.MarketplaceRepositories
@@ -29,22 +30,25 @@ class RoomQuoteRepositoryTest {
         val name = "quotes-" + UUID.randomUUID() + ".db"
         try {
             val saved = withDatabase(name) { database ->
-                val repository = RoomQuoteRepository(database.quoteDao())
-                val first = repository.save("buyer-a", "quote-1", Product.Alpaca, 2, "  Entrega en Cusco  ")
-                assertEquals(first, repository.save("buyer-a", "quote-1", Product.Alpaca, 2, "Otro texto"))
-                repository.save("buyer-b", "quote-1", Product.Ceramic, 3, "")
+                val repository = RoomQuoteRepository(database.quoteDao(), database.productDao())
+                database.productDao().upsertAll(listOf(Product.Alpaca, Product.Ceramic).map {
+                    it.toEntity().copy(ownerId = "producer-a")
+                })
+                val first = repository.save("buyer-a", "quote-1", Product.Alpaca.name, 2, "  Entrega en Cusco  ")
+                assertEquals(first, repository.save("buyer-a", "quote-1", Product.Alpaca.name, 2, "Otro texto"))
+                repository.save("buyer-b", "quote-1", Product.Ceramic.name, 3, "")
                 first
             }
 
             withDatabase(name) { database ->
-                val repository = RoomQuoteRepository(database.quoteDao())
+                val repository = RoomQuoteRepository(database.quoteDao(), database.productDao())
                 assertEquals(listOf(saved), repository.observeByOwner("buyer-a").first())
                 assertEquals(2, saved.quantity)
                 assertEquals("Entrega en Cusco", saved.note)
                 assertEquals(Product.Ceramic.title, repository.observeByOwner("buyer-b").first().single().title)
 
                 val invalid = runCatching {
-                    repository.save("buyer-c", "quote-2", Product.Alpaca, 0, "")
+                    repository.save("buyer-c", "quote-2", Product.Alpaca.name, 0, "")
                 }
                 assertTrue(invalid.exceptionOrNull() is IllegalArgumentException)
                 assertTrue(repository.observeByOwner("buyer-c").first().isEmpty())

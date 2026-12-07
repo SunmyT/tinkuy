@@ -24,6 +24,16 @@ internal enum class OrderStatus {
 
     fun canTransitionTo(next: OrderStatus): Boolean = next in allowedNext
 
+    fun canTransitionBy(next: OrderStatus, actor: String, buyer: String, producer: String): Boolean {
+        if (!canTransitionTo(next) || actor.isBlank() || actor == "unassigned") return false
+        return when (next) {
+            CANCELED -> actor == buyer || actor == producer
+            DELIVERED -> actor == buyer
+            CONFIRMED, IN_PRODUCTION, SHIPPED -> actor == producer
+            PENDING -> false
+        }
+    }
+
     val isFinal: Boolean get() = allowedNext.isEmpty()
 
     /** Posición en la línea de seguimiento (0..4). Un pedido cancelado no avanza: null. */
@@ -77,7 +87,8 @@ internal data class ShopOrder(
     val sourceType: OrderSourceType = OrderSourceType.CART,
     val sourceId: String = "",
     val syncStatus: SyncStatus = SyncStatus.PENDING_CREATE,
-    val shippingCents: Long = shipping.toLong() * 100
+    val shippingCents: Long = shipping.toLong() * 100,
+    val lastSyncError: String? = null
 ) {
     /** Compatibilidad con el código que identificaba el origen como `requestId`. */
     val requestId: String? get() = sourceId.takeIf { it.isNotEmpty() }

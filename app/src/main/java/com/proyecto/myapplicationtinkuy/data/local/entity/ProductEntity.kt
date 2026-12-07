@@ -19,5 +19,9 @@ data class ProductEntity(
     @ColumnInfo(name = "is_active") val isActive: Boolean,
     // Datos de presentación que el catálogo actual muestra; saldrán de users/{ownerId} más adelante.
     val producer: String,
-    val region: String
+    val region: String,
+    @ColumnInfo(name = "sync_status", defaultValue = "'SYNCED'") val syncStatus: String = "SYNCED",
+    @ColumnInfo(name = "write_revision") val writeRevision: String? = null,
+    @ColumnInfo(name = "remote_updated_at") val remoteUpdatedAt: Long? = null,
+    @ColumnInfo(name = "last_sync_error") val lastSyncError: String? = null
 )

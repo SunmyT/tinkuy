@@ -29,7 +29,7 @@ internal class ProposalNotDecidableException : IllegalStateException(
 
 internal class RoomProposalRepository(
     private val dao: ProposalDao,
-    private val today: () -> LocalDate = { LocalDate.now() },
+    private val today: () -> LocalDate = { LocalDate.now(java.time.ZoneId.of("America/Lima")) },
     private val now: () -> Long = { System.currentTimeMillis() },
     private val onChange: (String) -> Unit = {},
     private val requests: QuoteDao? = null

@@ -18,9 +18,25 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("boolean", "COMMERCIAL_SYNC_ENABLED",
+            (providers.gradleProperty("tinkuyCommercialSync").orNull == "true").toString())
+        buildConfigField("boolean", "FIREBASE_EMULATORS", "false")
+        manifestPlaceholders["tinkuyEmulatorMode"] = "false"
+        for ((field, property) in mapOf("CLOUDINARY_CLOUD" to "tinkuyCloudinaryCloudName",
+            "CLOUDINARY_PRODUCTS_PRESET" to "tinkuyCloudinaryProductsPreset",
+            "CLOUDINARY_PROFILES_PRESET" to "tinkuyCloudinaryProfilesPreset")) {
+            val value = providers.gradleProperty(property).orNull.orEmpty()
+            require(value.matches(Regex("[A-Za-z0-9_-]*"))) { "Invalid Cloudinary upload configuration" }
+            buildConfigField("String", field, "\"$value\"")
+        }
     }
 
     buildTypes {
+        debug {
+            val emulators = providers.gradleProperty("tinkuyFirebaseEmulators").orNull == "true"
+            buildConfigField("boolean", "FIREBASE_EMULATORS", emulators.toString())
+            manifestPlaceholders["tinkuyEmulatorMode"] = emulators.toString()
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(
@@ -36,6 +52,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 

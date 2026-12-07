@@ -41,8 +41,8 @@ internal object UserProfileDocument {
         })
         if (previous == null) {
             put("createdAt", FieldValue.serverTimestamp())
-            profile.photoPath?.let { put("photoPath", it) }
         }
+        profile.photoPath?.let { put("photoPath", it) }
     }
 
     private fun toMicros(value: Any): Long = when (value) {

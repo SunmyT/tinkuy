@@ -21,19 +21,23 @@ import com.proyecto.myapplicationtinkuy.data.repository.RoomQuoteRepository
 internal class MarketplaceRepositories(
     private val database: AppDatabase,
     buyerRepository: BuyerRepository = RoomBuyerRepository(database.buyerDao()),
-    schedule: (String) -> Unit = {}
+    private val schedule: (String) -> Unit = {}
 ) {
-    val products: ProductRepository = ProductRepositoryImpl(database.productDao(), database.categoryDao())
-    private val roomOrders = RoomOrderRepository(database)
+    val products: ProductRepository = ProductRepositoryImpl(database.productDao(), database.categoryDao(), schedule)
+    private val roomOrders = RoomOrderRepository(database, schedule = schedule)
     val orders: OrderRepository = roomOrders
     val cart: CartRepository = RoomCartRepository(database, schedule, roomOrders)
     val quotes: QuoteRepository = RoomQuoteRepository(database.quoteDao(), database.productDao(), schedule)
     val buyer: BuyerRepository = buyerRepository
     val proposals: ProposalRepository = RoomProposalRepository(database.proposalDao(), onChange = schedule, requests = database.quoteDao())
     val orderCreator: OrderCreator = RoomOrderCreator(orders, database.quoteDao())
-    suspend fun acceptProposal(uid: String, id: String): String = database.withTransaction {
-        database.orderDao().findBySource(uid, OrderSourceType.PROPOSAL.name, id)?.order?.id
-            ?: orderCreator.createFromProposal(uid, proposals.accept(uid, id))
+    suspend fun acceptProposal(uid: String, id: String): String {
+        val orderId = database.withTransaction {
+            database.orderDao().findBySource(uid, OrderSourceType.PROPOSAL.name, id)?.order?.id
+                ?: orderCreator.createFromProposal(uid, proposals.accept(uid, id))
+        }
+        schedule(uid)
+        return orderId
     }
 
 }

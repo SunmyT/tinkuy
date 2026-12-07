@@ -1,5 +1,6 @@
 package com.proyecto.myapplicationtinkuy.ui.screens
 
+import com.proyecto.myapplicationtinkuy.model.catalog.CatalogProduct
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -34,7 +35,7 @@ internal fun HomeScreen(
     selectCategory: (Category) -> Unit,
     query: String,
     onQueryChange: (String) -> Unit,
-    openProduct: (Product) -> Unit,
+    openProduct: (CatalogProduct) -> Unit,
     state: ProductUiState,
     onRetry: () -> Unit
 ) = Page(Screen.Home, go) {
@@ -72,7 +73,7 @@ internal fun HomeScreen(
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                IconButton(
+                if (!com.proyecto.myapplicationtinkuy.LocalProducerMode.current) IconButton(
                     onClick = {
                         go(Screen.Favorites)
                     },
@@ -123,7 +124,7 @@ internal fun HomeScreen(
 
         CatalogStateHost(state, onRetry) { items ->
             val products = remember(items, category, query) {
-                category.filter(items, query).mapNotNull { it.toProduct() }
+                category.filter(items, query)
             }
 
             if (products.isEmpty()) {
