@@ -42,6 +42,7 @@ import com.proyecto.myapplicationtinkuy.ui.theme.TinkuyGreen
 @Composable
 internal fun AccountScreen(
     go: (Screen) -> Unit,
+    back: () -> Unit,
     profile: BuyerProfile,
     email: String,
     isSaving: Boolean,
@@ -81,7 +82,7 @@ internal fun AccountScreen(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Header("Mi cuenta") { go(Screen.Profile) }
+        Header("Mi cuenta", back = back)
         Text(if (com.proyecto.myapplicationtinkuy.LocalProducerMode.current) "Modo productor" else "Modo comprador", color = Muted)
         Avatar(Modifier.size(88.dp).align(Alignment.CenterHorizontally), photoPath = displayed.photoPath)
         if (editing) com.proyecto.myapplicationtinkuy.ui.components.PhotoPickerButton(

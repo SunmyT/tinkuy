@@ -1,5 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <style name="Theme.MyApplicationTinkuy" parent="android:Theme.Material.Light.NoActionBar" />
+    <color name="tinkuy_start_background">#F7F8F6</color>
+
+    <style name="Theme.MyApplicationTinkuy.Base" parent="android:Theme.Material.Light.NoActionBar" />
+
+    <style name="Theme.MyApplicationTinkuy" parent="Theme.MyApplicationTinkuy.Base" />
+
+    <style name="Theme.MyApplicationTinkuy.Starting" parent="Theme.MyApplicationTinkuy.Base">
+        <item name="android:windowBackground">@drawable/tinkuy_start_window</item>
+    </style>
 </resources>

@@ -44,7 +44,16 @@ internal fun PhotoPickerButton(
     TextButton(
         onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
         enabled = enabled && !uploading && CloudinaryPhotos.configured(destination)
-    ) { Text(if (uploading) "Cargando foto…" else "Elegir foto") }
+    ) {
+        if (destination == CloudinaryPhotos.Destination.PRODUCT) {
+            com.proyecto.myapplicationtinkuy.TinkuyIcon(com.proyecto.myapplicationtinkuy.AppIcon.Photo)
+        }
+        Text(when {
+            uploading -> "Cargando foto…"
+            destination == CloudinaryPhotos.Destination.PRODUCT -> "Sube tu imagen"
+            else -> "Elegir foto"
+        })
+    }
     if (!CloudinaryPhotos.configured(destination)) Text("La carga de fotos no está disponible en esta configuración.")
     error?.let { Text(it) }
 }

@@ -20,6 +20,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.room.Room
 import androidx.test.espresso.Espresso.closeSoftKeyboard
 import androidx.test.espresso.Espresso.pressBack
@@ -118,14 +119,15 @@ class NavigationSmokeTest {
     @Test
     fun notificationPreferenceSurvivesLeavingTheScreen() {
         enterMarketplace()
-        compose.onNodeWithContentDescription("Notificaciones").performClick()
+        compose.onNodeWithContentDescription("Perfil").performClick()
+        compose.onNodeWithText("Notificaciones").performScrollTo().performClick()
         val preference = compose.onNodeWithText("Cambios en mis pedidos")
         val initial = preference.fetchSemanticsNode().config[SemanticsProperties.ToggleableState]
         val updated = if (initial == ToggleableState.On) ToggleableState.Off else ToggleableState.On
         preference.performClick()
         try {
             compose.onNodeWithContentDescription("Volver").performClick()
-            compose.onNodeWithContentDescription("Notificaciones").performClick()
+            compose.onNodeWithText("Notificaciones").performScrollTo().performClick()
             preference.assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, updated))
         } finally {
             preference.performClick()
@@ -154,26 +156,62 @@ class NavigationSmokeTest {
         compose.onNodeWithText("Café peruano en grano").assertExists()
         compose.onNodeWithText("Cerámica de Chulucanas").performScrollTo().performClick()
         compose.onNodeWithText("Cerámica de Chulucanas").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Cotizar").assertExists()
-
         pressBack()
         compose.onNodeWithText("Productos destacados").assertIsDisplayed()
     }
 
     @Test
     fun catalogOpensProductDetailAndQuotation() {
+        runBlocking {
+            val repositories = MarketplaceRepositories(database)
+            repositories.products.seedIfEmpty()
+            val alpaca = checkNotNull(database.productDao().getById(Product.Alpaca.name))
+            database.productDao().upsert(alpaca.copy(ownerId = "producer-test"))
+        }
         enterMarketplace()
         compose.onNodeWithContentDescription("Catálogo").performClick()
         compose.onAllNodesWithText("Tejido de Alpaca")[0].performClick()
-        compose.onNodeWithText("Disponible: 20 unidades").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Disponible: 20").performScrollTo().assertIsDisplayed()
 
         compose.onNodeWithText("Cotizar").performClick() // barra fija: no está dentro del scroll
         compose.onNodeWithText("Solicitar cotización").assertIsDisplayed()
         compose.onNodeWithText("Guardar solicitud").performScrollTo().performClick()
         waitForText("Solicitud guardada")
+        compose.onNodeWithText("Cotización").assertIsDisplayed()
+        compose.onNodeWithText("Volver al inicio").assertExists()
         compose.onNodeWithText("Ver mis cotizaciones").performClick()
         waitForText("Tejido de Alpaca")
         compose.onNodeWithText("1 unidad").assertIsDisplayed()
+        pressBack()
+        compose.onNodeWithText("Solicitud guardada").assertDoesNotExist()
+        compose.onNodeWithText("Solicitar cotización").assertDoesNotExist()
+        compose.onNodeWithText("Cotizar").assertExists()
+    }
+
+    @Test
+    fun producerCanOpenIncompleteProductWithoutCrashing() {
+        val uid = "product-ui-${java.util.UUID.randomUUID()}"
+        val authentication = TestAuthRepository(true, true, false)
+        authentication.session.value = AuthUser(uid, "Productora", "product-ui@example.test", true)
+        runBlocking {
+            database.productDao().upsert(com.proyecto.myapplicationtinkuy.data.local.entity.ProductEntity(
+                "incomplete", uid, null, "Producto sin foto", "", 0, 0, "", "", true, "", ""
+            ))
+        }
+        renderApp(signedIn = true, authentication = authentication)
+        compose.onNodeWithContentDescription("Perfil").performClick()
+        compose.onNodeWithText("Activar modo productor").performScrollTo().performClick()
+        compose.onNodeWithText("Confirmar").performClick()
+        compose.onNodeWithText("Mis productos").performScrollTo().performClick()
+        waitForText("Producto sin foto")
+        compose.onNodeWithText("Sin categoría").assertIsDisplayed()
+        compose.onNodeWithText("Precio sin indicar").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Sin foto del producto").assertIsDisplayed()
+        compose.onNodeWithText("Editar").assertExists()
+        compose.onNodeWithContentDescription("Volver").performClick()
+        compose.onNodeWithText("Volver al modo comprador").performScrollTo().performClick()
+        compose.onNodeWithText("Confirmar").performClick()
+        compose.onNodeWithText("Mis productos").assertDoesNotExist()
     }
 
     @Test
@@ -221,6 +259,168 @@ class NavigationSmokeTest {
         }
     }
 
+    @Test
+    fun favoritesReturnToTheirActualOrigin() {
+        enterMarketplace()
+        compose.onNodeWithContentDescription("Favoritos").performClick()
+        compose.onNodeWithContentDescription("Volver").performClick()
+        compose.onNodeWithText("Productos destacados").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Perfil").performClick()
+        compose.onNodeWithText("Favoritos").performScrollTo().performClick()
+        pressBack()
+        compose.onNodeWithText("Mi cuenta").assertIsDisplayed()
+    }
+
+    @Test
+    fun orderFromInboxReturnsToTheInbox() {
+        val code = "A0156154"
+        runBlocking {
+            seedOrder(code, OrderStatus.CONFIRMED, Product.Sheep)
+            database.orderDao().insertEvent(com.proyecto.myapplicationtinkuy.data.local.entity.OrderEventEntity(
+                "confirmed-event", code.lowercase() + "-0000-4000-8000-000000000000",
+                "PENDING", "CONFIRMED", "producer-test", 1L
+            ))
+        }
+        enterMarketplace()
+        compose.onNodeWithContentDescription("Notificaciones").performClick()
+        waitForText("Pedido · Confirmado")
+        compose.onNodeWithText("Ver detalle").performClick()
+        compose.onNodeWithText("Seguimiento").assertIsDisplayed()
+        pressBack()
+        compose.onNodeWithText("Pedido · Confirmado").assertIsDisplayed()
+    }
+
+    @Test
+    fun loginPasswordVisibilityCanBeToggled() {
+        renderApp(signedIn = false)
+        compose.onNodeWithText("Iniciar Sesión", ignoreCase = true).performClick()
+        compose.onNodeWithContentDescription("Mostrar contraseña").performClick()
+        compose.onNodeWithContentDescription("Ocultar contraseña").performClick()
+        compose.onNodeWithContentDescription("Mostrar contraseña").assertExists()
+    }
+
+    @Test
+    fun homeAndInboxUseOnlyTheCurrentAccount() {
+        val uid = "notification-producer-${java.util.UUID.randomUUID()}"
+        runBlocking {
+            val buyer = MarketplaceRepositories(database).buyer
+            buyer.saveProfile(uid, com.proyecto.myapplicationtinkuy.model.buyer.BuyerProfile("María"))
+            buyer.saveProfile(OTHER_UID, com.proyecto.myapplicationtinkuy.model.buyer.BuyerProfile("Alejandra"))
+            database.quoteDao().insert(com.proyecto.myapplicationtinkuy.data.local.entity.QuoteEntity(
+                "sender", "private-request", "product-id", "Producto", "María", 1, "Consulta privada",
+                1L, producerId = uid, syncStatus = "SYNCED"
+            ))
+        }
+        val authentication = TestAuthRepository(true, true, false)
+        renderApp(signedIn = true, authentication = authentication)
+        compose.runOnIdle { authentication.session.value = BUYER.copy(uid = uid) }
+        waitForText("María.")
+        compose.onNodeWithContentDescription("Perfil").performClick()
+        compose.onNodeWithText("Activar modo productor").performScrollTo().performClick()
+        compose.onNodeWithText("Confirmar").performClick()
+        compose.onNodeWithContentDescription("Inicio").performClick()
+        compose.onNodeWithContentDescription("Notificaciones").performClick()
+        waitForText("Nueva solicitud recibida")
+        compose.onNodeWithText("Ver detalle").performClick()
+        waitForText("Detalle de solicitud")
+        compose.onNodeWithText("Consulta privada").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Volver").performClick()
+        waitForText("Nueva solicitud recibida")
+        compose.runOnIdle {
+            authentication.session.value = AuthUser(OTHER_UID, null, "other@example.test", true)
+        }
+        waitForText("Alejandra.")
+        compose.onNodeWithText("María.").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Notificaciones").performClick()
+        waitForText("Aún no tienes notificaciones.")
+        compose.onNodeWithText("Nueva solicitud recibida").assertDoesNotExist()
+        compose.runOnIdle { authentication.session.value = BUYER.copy(uid = uid) }
+        waitForText("María.")
+        compose.onNodeWithContentDescription("Notificaciones").performClick()
+        waitForText("Nueva solicitud recibida")
+    }
+
+    @Test
+    fun producerFormPrefillsPriceAndRecalculatesTotal() {
+        val uid = "quote-form-${java.util.UUID.randomUUID()}"
+        val auth = TestAuthRepository(true, true, false)
+        auth.session.value = BUYER.copy(uid = uid)
+        runBlocking {
+            MarketplaceRepositories(database).products.seedIfEmpty()
+            val product = checkNotNull(database.productDao().getById(Product.Alpaca.name))
+            database.productDao().upsert(product.copy(ownerId = uid, priceCents = 4500))
+            database.quoteDao().insert(com.proyecto.myapplicationtinkuy.data.local.entity.QuoteEntity(
+                "buyer", "quote-test", product.id, product.name, "Productor", 3, "A medida",
+                1L, producerId = uid, syncStatus = "SYNCED"
+            ))
+        }
+        renderApp(signedIn = true, authentication = auth)
+        compose.onNodeWithContentDescription("Perfil").performClick()
+        compose.onNodeWithText("Activar modo productor").performScrollTo().performClick()
+        compose.onNodeWithText("Confirmar").performClick()
+        compose.onNodeWithText("Solicitudes recibidas").performScrollTo().performClick()
+        waitForText("Enviar propuesta")
+        compose.onNodeWithText("Enviar propuesta").performScrollTo().performClick()
+        compose.onNodeWithText("Preparar propuesta").assertIsDisplayed()
+        compose.onNodeWithText("Total: S/ 135.00").assertExists()
+        compose.onNode(hasText("Precio unitario en soles") and hasSetTextAction()).performTextReplacement("40")
+        compose.onNodeWithText("Total: S/ 120.00").assertExists()
+        compose.onNodeWithText("Descuento:", substring = true).assertExists()
+    }
+
+    @Test
+    fun editedProfilePersistsAndUpdatesHomeGreeting() {
+        runBlocking {
+            MarketplaceRepositories(database).buyer.saveProfile(BUYER.uid,
+                com.proyecto.myapplicationtinkuy.model.buyer.BuyerProfile("Nombre anterior"))
+        }
+        enterMarketplace()
+        compose.onNodeWithContentDescription("Perfil").performClick()
+        compose.onNodeWithText("Mi cuenta").performClick()
+        compose.onNodeWithText("Editar").performClick()
+        compose.onNode(hasText("Nombre completo") and hasSetTextAction()).performScrollTo()
+            .performTextReplacement("Rosa Quispe")
+        closeSoftKeyboard()
+        compose.onNodeWithText("Guardar cambios").performScrollTo().performClick()
+        waitForText("Tus cambios se guardaron en este dispositivo.")
+        compose.onNodeWithContentDescription("Inicio").performClick()
+        waitForText("Rosa Quispe.")
+        assertEquals("Rosa Quispe", runBlocking { database.buyerDao().findProfile(BUYER.uid)?.name })
+    }
+
+    @Test
+    fun proposalNotificationOpensTheRecordWithItsDetails() {
+        runBlocking {
+            database.proposalDao().insert(com.proyecto.myapplicationtinkuy.data.local.entity.ProposalEntity(
+                "proposal-test", "request-test", BUYER.uid, "producer-test", 4500, 13500, 3,
+                "2099-12-01", "PENDING", 1L, 1L, "SYNCED", details = "Lana natural"
+            ))
+        }
+        enterMarketplace()
+        compose.onNodeWithContentDescription("Notificaciones").performClick()
+        waitForText("Nueva propuesta recibida")
+        compose.onNodeWithText("Ver detalle").performClick()
+        waitForText("Detalle de propuesta recibida")
+        compose.onNodeWithText("Lana natural").assertIsDisplayed()
+        pressBack()
+        waitForText("Nueva propuesta recibida")
+    }
+
+    @Test
+    fun reopeningOrdersShowsConfirmedOrdersEvenAfterFilteringPending() {
+        runBlocking { seedOrder("A0156154", OrderStatus.CONFIRMED, Product.Sheep) }
+        enterMarketplace()
+        compose.onNodeWithContentDescription("Perfil").performClick()
+        compose.onNodeWithText("Mis pedidos").performScrollTo().performClick()
+        waitForText("Pedido #A0156154")
+        compose.onNodeWithText("Pendientes").performClick()
+        compose.onNodeWithText("Pedido #A0156154").assertDoesNotExist()
+        compose.onNodeWithText("Ver todos los pedidos").assertExists()
+        pressBack()
+        compose.onNodeWithText("Mis pedidos").performScrollTo().performClick()
+        waitForText("Pedido #A0156154")
+    }
+
     private fun completeRegistration() {
         compose.onNodeWithText("Crear Cuenta").performClick()
         enterText("Nombres", "María")
@@ -249,9 +449,14 @@ class NavigationSmokeTest {
         compose.onNodeWithText("Productos destacados").assertIsDisplayed()
     }
 
-    private fun renderApp(signedIn: Boolean, verified: Boolean = true, switchAfterRegistration: Boolean = false) {
+    private fun renderApp(
+        signedIn: Boolean,
+        verified: Boolean = true,
+        switchAfterRegistration: Boolean = false,
+        authentication: TestAuthRepository = TestAuthRepository(signedIn, verified, switchAfterRegistration)
+    ) {
         val repositories = MarketplaceRepositories(database)
-        val auth = AuthViewModel(TestAuthRepository(signedIn, verified, switchAfterRegistration), repositories.buyer)
+        val auth = AuthViewModel(authentication, repositories.buyer)
         compose.setContent {
             MyApplicationTinkuyTheme(darkTheme = false) {
                 Surface(Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -277,7 +482,7 @@ class NavigationSmokeTest {
         database.orderDao().insertOrder(
             OrderEntity(
                 id, BUYER.uid, "producer-test", "CART", "test-$code",
-                LocalDate.of(2026, 11, 30).toEpochDay(), status.name, 0L, "PENDING_CREATE"
+                LocalDate.of(2026, 11, 30).toEpochDay(), status.name, 0L, "SYNCED"
             )
         )
         database.orderDao().insertItems(listOf(OrderItemEntity(id, 0, product.name, 1, product.title, product.unitPrice * 100L)))

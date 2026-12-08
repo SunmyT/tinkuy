@@ -37,8 +37,14 @@ internal fun HomeScreen(
     onQueryChange: (String) -> Unit,
     openProduct: (CatalogProduct) -> Unit,
     state: ProductUiState,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
+    profileName: String
 ) = Page(Screen.Home, go) {
+    val greeting = when (java.time.LocalTime.now().hour) {
+        in 5..11 -> "Buenos días"
+        in 12..18 -> "Buenas tardes"
+        else -> "Buenas noches"
+    }
     val focus = LocalFocusManager.current
 
     Column(
@@ -55,15 +61,15 @@ internal fun HomeScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column {
+            Column(Modifier.weight(1f)) {
                 Text(
-                    "Buenas tardes",
+                    if (profileName.isBlank()) greeting else "$greeting,",
                     color = Muted,
                     fontSize = 15.sp
                 )
 
-                Text(
-                    "Usuario",
+                if (profileName.isNotBlank()) Text(
+                    "$profileName.",
                     color = Ink,
                     fontSize = 30.sp,
                     fontWeight = FontWeight.Bold
@@ -88,7 +94,7 @@ internal fun HomeScreen(
 
                 IconButton(
                     onClick = {
-                        go(Screen.Notifications)
+                        go(Screen.NotificationInbox)
                     },
                     modifier = Modifier.background(Color.White, CircleShape)
                 ) {

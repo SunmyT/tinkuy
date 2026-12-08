@@ -74,26 +74,31 @@ import com.proyecto.myapplicationtinkuy.ui.products.ProductViewModel
 @Composable
 internal fun Cart(
     go: (Screen) -> Unit,
-    items: List<ShopOrderItem>,
+    snapshot: com.proyecto.myapplicationtinkuy.model.cart.CartSnapshot,
     changeQuantity: (String, Int) -> Unit,
     isSaving: Boolean,
     orderError: String?,
-    blockedProducerGroups: Int,
-    canConfirm: Boolean,
+    back: () -> Unit,
     onConfirm: () -> Unit
 ) = Page(Screen.Cart, go) {
+    val canConfirm = snapshot.checkoutProducts.isNotEmpty()
     Column(Modifier.fillMaxSize()) {
-        Header("Carrito") { go(Screen.Home) }
+        Header("Carrito", back = back)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            items.forEach { item ->
-                CartLine(item, !isSaving, { changeQuantity(item.productId, -1) }, { changeQuantity(item.productId, 1) })
+            snapshot.items.forEach { item ->
+                val pending = item.productId in snapshot.pendingProducts
+                val stock = snapshot.available[item.productId] ?: 0
+                CartLine(item, !isSaving && !pending, stock, pending, item.productId in snapshot.rejectedProducts,
+                    { changeQuantity(item.productId, -1) }, { changeQuantity(item.productId, 1) },
+                    { changeQuantity(item.productId, -item.quantity) })
                 HorizontalDivider(color = Line)
             }
         }
-        val total = items.sumOf { it.quantity.toLong() * it.unitPriceCents }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 35.dp), horizontalArrangement = Arrangement.SpaceBetween) { Text("Total", fontSize = 23.sp); Text(formatCents(total), fontSize = 23.sp) }
+        val total = snapshot.items.filter { it.productId in snapshot.checkoutProducts }
+            .sumOf { it.quantity.toLong() * it.unitPriceCents }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 35.dp), horizontalArrangement = Arrangement.SpaceBetween) { Text("Total a confirmar", fontSize = 20.sp); Text(formatCents(total), fontSize = 23.sp) }
         Spacer(Modifier.height(24.dp))
-        if (blockedProducerGroups > 0) {
+        if (snapshot.blockedProducerGroups > 0) {
             Text(
                 if (canConfirm) "Solo se enviarán los pedidos con una línea por productor. Los demás productos seguirán en el carrito."
                 else "Estos grupos tienen varias líneas por productor. Esta versión solo confirma una línea por pedido. Tus productos seguirán en el carrito.",
@@ -101,7 +106,7 @@ internal fun Cart(
                 color = Muted
             )
         }
-        OrderFeedback(orderError)
+        OrderFeedback(orderError ?: snapshot.checkoutError)
         BlackButton(
             if (isSaving) "Guardando…" else "Confirmar",
             Modifier.fillMaxWidth().padding(horizontal = 23.dp),
@@ -113,9 +118,9 @@ internal fun Cart(
 }
 
 @Composable
-internal fun EmptyCart(go: (Screen) -> Unit) = Page(Screen.Cart, go) {
+internal fun EmptyCart(go: (Screen) -> Unit, back: () -> Unit) = Page(Screen.Cart, go) {
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Header("Carrito") { go(Screen.Home) }
+        Header("Carrito", back = back)
         Box(
             Modifier.padding(top = 24.dp, bottom = 16.dp).size(88.dp).background(AccentSoft, CircleShape),
             contentAlignment = Alignment.Center
@@ -151,7 +156,7 @@ internal fun Profile(
         Spacer(Modifier.height(32.dp)); Avatar(Modifier.size(106.dp), photoPath = photoPath); Spacer(Modifier.height(9.dp)); Text(name, fontSize = 18.sp, fontWeight = FontWeight.Bold); Text(email, color = Muted, fontSize = 14.sp); Spacer(Modifier.height(14.dp))
         Menu("♙", "Mi cuenta") { go(Screen.Account) }
         if (producerMode) {
-            Menu("◇", "Mis productos") { go(Screen.ManageProducts) }
+            Menu("▤", "Mis productos") { go(Screen.ManageProducts) }
             Menu("▤", "Pedidos recibidos") { go(Screen.Orders) }
             Menu("≡", "Solicitudes recibidas") { go(Screen.ProducerQuotes) }
         } else {
@@ -194,9 +199,9 @@ internal fun Profile(
 }
 
 @Composable
-internal fun History(go: (Screen) -> Unit, producerMode: Boolean) = Page(Screen.History, go) {
+internal fun History(go: (Screen) -> Unit, producerMode: Boolean, back: () -> Unit) = Page(Screen.History, go) {
     Column(Modifier.fillMaxSize()) {
-        Header("Historial comercial") { go(Screen.Profile) }
+        Header("Historial comercial", back = back)
         Text("Aquí encontrarás las operaciones comerciales\nen las que participas.", Modifier.padding(26.dp, 23.dp), color = Color(0xFF616161), fontSize = 14.sp, lineHeight = 26.sp)
         if (producerMode) {
             Menu("♙", "Solicitudes recibidas y propuestas enviadas", 30.dp) { go(Screen.ProducerQuotes) }
@@ -209,18 +214,18 @@ internal fun History(go: (Screen) -> Unit, producerMode: Boolean) = Page(Screen.
 }
 
 @Composable
-internal fun Settings(go: (Screen) -> Unit) = Page(Screen.Settings, go) {
+internal fun Settings(go: (Screen) -> Unit, back: () -> Unit) = Page(Screen.Settings, go) {
     Column(Modifier.fillMaxSize()) {
-        Header("Configuración") { go(Screen.Profile) }; Text("Gestiona tu información en Tinkuy", Modifier.padding(27.dp, 26.dp), color = Color(0xFF616161), fontSize = 14.sp)
+        Header("Configuración", back = back); Text("Gestiona tu información en Tinkuy", Modifier.padding(27.dp, 26.dp), color = Color(0xFF616161), fontSize = 14.sp)
         Menu("↔", "Datos en el dispositivo", 30.dp) { go(Screen.Sync) }; Menu("ⓘ", "Acerca de Tinkuy", 30.dp) { go(Screen.About) }
         Text("Puedes consultar los datos guardados sin conexión.", Modifier.padding(30.dp, 18.dp), color = Muted, fontSize = 14.sp)
     }
 }
 
 @Composable
-internal fun Help(go: (Screen) -> Unit) = Page(Screen.Help, go) {
+internal fun Help(go: (Screen) -> Unit, back: () -> Unit) = Page(Screen.Help, go) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Header("Ayuda") { go(Screen.Profile) }; Text("Soporte para tu cuenta en Tinkuy", Modifier.padding(27.dp, 27.dp, 27.dp, 35.dp), color = Color(0xFF616161), fontSize = 14.sp)
+        Header("Ayuda", back = back); Text("Soporte para tu cuenta en Tinkuy", Modifier.padding(27.dp, 27.dp, 27.dp, 35.dp), color = Color(0xFF616161), fontSize = 14.sp)
         Text("Antes de contactarnos", Modifier.padding(27.dp, 7.dp), fontSize = 15.sp, fontWeight = FontWeight.Bold)
         HelpLine("⌁", "Revisa tu conexión", "Iniciar sesión requiere internet.")
         HelpLine("↔", "Consulta tus datos locales", "Puedes abrir los pedidos y las cotizaciones guardados sin conexión.")
@@ -231,6 +236,7 @@ internal fun Help(go: (Screen) -> Unit) = Page(Screen.Help, go) {
 @Composable
 internal fun Sync(
     go: (Screen) -> Unit,
+    back: () -> Unit,
     productCount: Int,
     cartCount: Int?,
     orderCount: Int?,
@@ -238,7 +244,7 @@ internal fun Sync(
     favoriteCount: Int?
 ) = Page(Screen.Sync, go) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
-        Header("Datos en el dispositivo") { go(Screen.Settings) }
+        Header("Datos en el dispositivo", back = back)
         Text(
             "La información de esta cuenta se guarda en este dispositivo. La sincronización con el servidor aún no está disponible.",
             Modifier.padding(vertical = 16.dp), color = Muted
@@ -252,10 +258,10 @@ internal fun Sync(
 }
 
 @Composable
-internal fun About(go: (Screen) -> Unit) = Page(Screen.About, go) {
+internal fun About(go: (Screen) -> Unit, back: () -> Unit) = Page(Screen.About, go) {
     var showCredits by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Header("Acerca de Tinkuy") { go(Screen.Settings) }
+        Header("Acerca de Tinkuy", back = back)
         Box(Modifier.size(60.dp).clip(RoundedCornerShape(6.dp)).background(Green), contentAlignment = Alignment.Center) { Text("T", color = Color.White, fontSize = 35.sp, fontWeight = FontWeight.Bold) }
         Spacer(Modifier.height(12.dp)); Text("Tinkuy", fontWeight = FontWeight.Bold, fontSize = 14.sp); Spacer(Modifier.height(10.dp)); Text("Marketplace que conecta a compradores", color = Color(0xFF5D5D5D), fontSize = 11.sp); Spacer(Modifier.height(9.dp)); Text("con artesanos, y te permite consultar tu", color = Color(0xFF5D5D5D), fontSize = 11.sp); Spacer(Modifier.height(9.dp)); Text("información aun sin conexión.", color = Color(0xFF5D5D5D), fontSize = 11.sp); Spacer(Modifier.height(36.dp))
         InfoPair("Versión", "1.0.0"); InfoPair("Perfil actual", "Comprador"); InfoPair("Modo sin conexión", "Disponible"); Menu("", "Términos y condiciones", 0.dp) {}; Menu("", "Políticas de privacidad", 0.dp) {}
@@ -366,17 +372,27 @@ private fun OrderFeedback(error: String?) {
 }
 
 @Composable
-private fun CartLine(item: ShopOrderItem, enabled: Boolean, down: () -> Unit, up: () -> Unit) {
-    Row(Modifier.fillMaxWidth().height(113.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun CartLine(
+    item: ShopOrderItem, enabled: Boolean, stock: Int, pending: Boolean, rejected: Boolean,
+    down: () -> Unit, up: () -> Unit, remove: () -> Unit
+) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 113.dp), verticalAlignment = Alignment.CenterVertically) {
         if (item.product.name == item.productId) Thumb(item.product, Modifier.size(86.dp))
         Column(Modifier.padding(start = 16.dp).weight(1f)) {
             Text(item.productName, fontSize = 14.sp)
             Text(formatCents(item.unitPriceCents), fontSize = 13.sp, color = Muted)
+            Text(when {
+                pending -> "Confirmación pendiente"
+                item.quantity > stock -> "Stock insuficiente. Disponibles: $stock"
+                rejected -> "Compra rechazada. Ajusta esta línea para volver a incluirla."
+                else -> "Disponibles: $stock"
+            }, fontSize = 12.sp, color = Muted)
+            if (!pending) TextButton(enabled = enabled, onClick = remove) { Text("Eliminar") }
         }
         Row(Modifier.padding(end = 17.dp), verticalAlignment = Alignment.CenterVertically) {
             CountButton("−", enabled, down)
             Text(item.quantity.toString(), Modifier.padding(horizontal = 13.dp), fontSize = 16.sp)
-            CountButton("+", enabled, up)
+            CountButton("+", enabled && item.quantity < stock, up)
         }
     }
 }

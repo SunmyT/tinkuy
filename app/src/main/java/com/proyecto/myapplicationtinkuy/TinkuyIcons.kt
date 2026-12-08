@@ -19,7 +19,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 internal enum class AppIcon {
-    Home, Search, Cart, Profile, Heart, Bell, Back, ChevronRight, Close, Package
+    Home, Search, Cart, Profile, Heart, Bell, Back, ChevronRight, Close, Package, Eye, EyeOff, Photo
 }
 
 @Composable
@@ -126,6 +126,26 @@ private fun AppIcon.outline(): Path = Path().apply {
             lineTo(18f, 18f)
             moveTo(18f, 6f)
             lineTo(6f, 18f)
+        }
+        AppIcon.Eye, AppIcon.EyeOff -> {
+            moveTo(2f, 12f)
+            quadraticTo(12f, 0f, 22f, 12f)
+            quadraticTo(12f, 24f, 2f, 12f)
+            close()
+            addOval(Rect(9f, 9f, 15f, 15f))
+            if (this@outline == AppIcon.EyeOff) {
+                moveTo(3f, 3f)
+                lineTo(21f, 21f)
+            }
+        }
+        AppIcon.Photo -> {
+            addRect(Rect(3f, 4f, 21f, 20f))
+            addOval(Rect(6f, 7f, 10f, 11f))
+            moveTo(4f, 17f)
+            lineTo(10f, 12f)
+            lineTo(14f, 15f)
+            lineTo(18f, 11f)
+            lineTo(21f, 14f)
         }
         AppIcon.Package -> {
             moveTo(12f, 2.7f)

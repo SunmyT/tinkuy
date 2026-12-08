@@ -17,6 +17,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -31,6 +32,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.proyecto.myapplicationtinkuy.AppIcon
+import com.proyecto.myapplicationtinkuy.TinkuyIcon
 import com.proyecto.myapplicationtinkuy.R
 import com.proyecto.myapplicationtinkuy.ui.auth.AuthUiState
 import com.proyecto.myapplicationtinkuy.ui.theme.TinkuyGreen
@@ -45,6 +48,7 @@ fun LoginScreen(
 ) {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var passwordVisible by remember { mutableStateOf(false) }
     var submitted by remember { mutableStateOf(false) }
 
     val emailValid = email.trim().matches(
@@ -109,7 +113,17 @@ fun LoginScreen(
             modifier = Modifier.fillMaxWidth(),
             label = { Text("Contraseña") },
             singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
+            visualTransformation = if (passwordVisible) {
+                androidx.compose.ui.text.input.VisualTransformation.None
+            } else PasswordVisualTransformation(),
+            trailingIcon = {
+                IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                    TinkuyIcon(
+                        if (passwordVisible) AppIcon.EyeOff else AppIcon.Eye,
+                        contentDescription = if (passwordVisible) "Ocultar contraseña" else "Mostrar contraseña"
+                    )
+                }
+            },
             keyboardOptions = KeyboardOptions(
                 keyboardType = KeyboardType.Password
             ),

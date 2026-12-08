@@ -55,8 +55,17 @@ interface OrderDao {
     suspend fun insertItems(items: List<OrderItemEntity>)
 
     @Transaction
-    @Query("SELECT * FROM orders WHERE (buyer_id = :uid OR producer_id = :uid) AND sync_status != 'SYNCED'")
+    @Query("SELECT * FROM orders WHERE (buyer_id = :uid OR producer_id = :uid) AND sync_status IN ('PENDING_CREATE', 'PENDING_UPDATE')")
     suspend fun pending(uid: String): List<OrderWithItems>
+
+    @Query("SELECT source_id FROM orders WHERE buyer_id = :uid AND source_type = 'CART' AND sync_status = 'PENDING_CREATE'")
+    fun observePendingCartSources(uid: String): Flow<List<String>>
+
+    @Query("DELETE FROM orders WHERE id = :id AND sync_status = 'PENDING_CREATE'")
+    suspend fun deleteUnconfirmed(id: String)
+
+    @Query("DELETE FROM order_items WHERE order_id = :id")
+    suspend fun deleteOrderItems(id: String)
 
     @Query("SELECT * FROM order_events WHERE order_id = :orderId ORDER BY created_at, rowid")
     suspend fun eventHistory(orderId: String): List<OrderEventEntity>
@@ -66,4 +75,7 @@ interface OrderDao {
 
     @Upsert
     suspend fun insertRemoteEvents(events: List<OrderEventEntity>)
+
+    @Query("DELETE FROM order_events WHERE order_id = :orderId AND id IN (:ids)")
+    suspend fun removeDuplicateRemoteEvents(orderId: String, ids: List<String>)
 }

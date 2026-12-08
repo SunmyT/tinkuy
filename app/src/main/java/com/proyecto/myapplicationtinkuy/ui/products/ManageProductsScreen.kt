@@ -3,6 +3,15 @@ package com.proyecto.myapplicationtinkuy.ui.products
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.material3.MaterialTheme
+import com.proyecto.myapplicationtinkuy.ui.components.CommerceCard
+import com.proyecto.myapplicationtinkuy.ui.components.Thumb
+import com.proyecto.myapplicationtinkuy.ui.components.ProductPhotoPlaceholder
+import com.proyecto.myapplicationtinkuy.ui.components.commerceMoney
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -25,6 +34,7 @@ import com.proyecto.myapplicationtinkuy.model.catalog.CatalogProduct
 import com.proyecto.myapplicationtinkuy.model.catalog.ProductDraft
 import com.proyecto.myapplicationtinkuy.ui.components.Header
 import com.proyecto.myapplicationtinkuy.ui.components.Page
+import java.util.UUID
 
 @Composable
 internal fun ManageProductsScreen(
@@ -36,27 +46,85 @@ internal fun ManageProductsScreen(
     go: (Screen) -> Unit,
     back: () -> Unit,
     save: (ProductDraft, String?, () -> Unit) -> Unit,
-    deactivate: (String) -> Unit
+    setActive: (String, Boolean) -> Unit,
+    canReplenish: Boolean,
+    replenishing: Boolean,
+    clearError: () -> Unit,
+    replenish: (String, String, Int, () -> Unit) -> Unit
 ) = Page(Screen.ManageProducts, go) {
     var editing by rememberSaveable(uid) { mutableStateOf<String?>(null) }
+    var restockProduct by rememberSaveable(uid) { mutableStateOf<String?>(null) }
+    var restockOperation by rememberSaveable(uid) { mutableStateOf<String?>(null) }
+    var restockQuantity by rememberSaveable(uid) { mutableStateOf("") }
     val selected = products.firstOrNull { it.id == editing }
     Column {
         Header("Mis productos", back = back)
         TextButton(onClick = { editing = "" }) { Text("Nuevo producto") }
         if (editing == null) error?.let { Text(it, Modifier.padding(horizontal = 16.dp)) }
-        LazyColumn(Modifier.padding(horizontal = 16.dp)) {
+        LazyColumn(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             items(products, key = { it.id }) { product ->
-                Row {
-                    Text(product.name, modifier = Modifier.weight(1f).padding(vertical = 12.dp))
-                    TextButton(onClick = { editing = product.id }) { Text("Editar") }
-                    if (product.isActive) {
-                        TextButton(onClick = { deactivate(product.id) }) { Text("Desactivar") }
+                CommerceCard {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Thumb(product, Modifier.size(76.dp).clip(RoundedCornerShape(12.dp)))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(product.name.ifBlank { "Producto sin nombre" }, style = MaterialTheme.typography.titleMedium)
+                            val categoryName = categories.find { it.id == product.categoryId }?.name
+                            Text(categoryName?.takeIf { it.isNotBlank() } ?: "Sin categoría")
+                            Text(if (product.priceCents > 0) commerceMoney(product.priceCents) else "Precio sin indicar")
+                            val stock = product.stock.takeIf { it >= 0 }?.toString()
+                            val unit = product.unit.takeIf { it.isNotBlank() }
+                            Text(if (stock == null) "Stock sin indicar" else "Stock disponible: $stock")
+                            Text(unit ?: "Unidad sin indicar")
+                            Text(if (product.isActive) "Activo" else "Inactivo")
+                        }
                     }
+                    Column {
+                        TextButton(onClick = { editing = product.id }) { Text("Editar") }
+                        if (canReplenish && product.syncStatus == "SYNCED") {
+                            TextButton(onClick = {
+                                clearError()
+                                restockProduct = product.id
+                                restockQuantity = ""
+                            }) { Text("Reponer stock") }
+                        }
+                        TextButton(onClick = { setActive(product.id, !product.isActive) }) {
+                            Text(if (product.isActive) "Desactivar" else "Reactivar")
+                        }
+                    }
+                    product.lastSyncError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    if (product.lastSyncError == null && product.syncStatus != "SYNCED") Text("Sincronización pendiente")
                 }
-                product.lastSyncError?.let { Text(it) }
-                if (product.lastSyncError == null && product.syncStatus != "SYNCED") Text("Sincronización pendiente")
             }
         }
+    }
+    restockProduct?.let { productId ->
+        AlertDialog(
+            onDismissRequest = { if (restockOperation == null) restockProduct = null },
+            title = { Text("Reponer stock") },
+            text = {
+                Column {
+                    OutlinedTextField(restockQuantity, { restockQuantity = it },
+                        label = { Text("Unidades a añadir") }, enabled = restockOperation == null)
+                    error?.let { Text(it) }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !replenishing && (restockQuantity.toIntOrNull() ?: 0) > 0, onClick = {
+                    val operation = restockOperation ?: UUID.randomUUID().toString()
+                    restockOperation = operation
+                    replenish(productId, operation, restockQuantity.toInt()) {
+                        restockOperation = null
+                        restockProduct = null
+                    }
+                }) { Text(if (restockOperation == null) "Añadir" else "Reintentar") }
+            },
+            dismissButton = {
+                if (!replenishing) TextButton(onClick = {
+                    restockOperation = null
+                    restockProduct = null
+                }) { Text(if (restockOperation == null) "Cancelar" else "Cerrar") }
+            }
+        )
     }
     if (editing != null) {
         var title by rememberSaveable(editing) { mutableStateOf(selected?.name.orEmpty()) }
@@ -77,7 +145,10 @@ internal fun ManageProductsScreen(
                     OutlinedTextField(price, { price = it }, label = { Text("Precio en céntimos") })
                     OutlinedTextField(stock, { stock = it }, label = { Text("Stock inicial") }, enabled = selected == null)
                     OutlinedTextField(unit, { unit = it }, label = { Text("Unidad") })
-                    com.proyecto.myapplicationtinkuy.ui.components.CloudPhoto(image, Modifier.fillMaxWidth()) {}
+                    com.proyecto.myapplicationtinkuy.ui.components.CloudPhoto(
+                        image, Modifier.fillMaxWidth().height(112.dp).clip(RoundedCornerShape(12.dp)),
+                        ::ProductPhotoPlaceholder
+                    )
                     com.proyecto.myapplicationtinkuy.ui.components.PhotoPickerButton(
                         com.proyecto.myapplicationtinkuy.data.remote.CloudinaryPhotos.Destination.PRODUCT, { image = it }
                     )

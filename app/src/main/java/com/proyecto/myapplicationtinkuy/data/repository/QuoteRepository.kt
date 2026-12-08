@@ -81,5 +81,6 @@ private fun QuoteEntity.toModel() = ShopQuote(
     quantity = quantity,
     note = note,
     createdAtMillis = createdAtMillis,
-    productId = productId
+    productId = productId,
+    syncStatus = syncStatus
 )

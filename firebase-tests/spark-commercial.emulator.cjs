@@ -6,8 +6,8 @@ const project = "demo-tinkuy-integration";
 const db = `projects/${project}/databases/(default)`;
 const url = `http://${host}/v1/${db}/documents`;
 const name = path => `${db}/documents/${path}`;
-const buyer = "buyer-test";
-const producer = "producer-test";
+const buyer = "buyer-" + randomUUID();
+const producer = "producer-" + randomUUID();
 
 function token(uid) {
     if (uid === "owner") return uid;
@@ -15,13 +15,13 @@ function token(uid) {
     const now = Math.floor(Date.now() / 1000);
     return `${encode({ alg: "none", typ: "JWT" })}.${encode({
         aud: project, iss: `https://securetoken.google.com/${project}`, sub: uid,
-        user_id: uid, iat: now, exp: now + 3600, firebase: { sign_in_provider: "custom" },
+        user_id: uid, email: uid + "@example.test", iat: now, exp: now + 3600, firebase: { sign_in_provider: "custom" },
     })}.`;
 }
 
 async function request(uid, method, suffix, body) {
     const response = await fetch(url + suffix, {
-        method, headers: { authorization: `Bearer ${token(uid)}`, "Content-Type": "application/json" },
+        method, headers: { ...(uid ? { authorization: `Bearer ${token(uid)}` } : {}), "Content-Type": "application/json" },
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: AbortSignal.timeout(25000),
     });
@@ -70,7 +70,9 @@ async function transactionRead(uid, transaction, path) {
 
 async function fixture(stock, uid = buyer, quantity = 2) {
     const item = randomUUID();
-    const product = { id: randomUUID(), ownerId: producer, name: "Tejido", priceCents: 2550, stock, isActive: true };
+    const product = { id: randomUUID(), ownerId: producer, categoryId: "textiles", name: "Tejido",
+        description: "", unit: "unidad", priceCents: 2550, stock, isActive: true, catalogVersion: 1,
+        updatedAt: new Date() };
     const cart = { id: item, userId: uid, productId: product.id, quantity, updatedAt: Date.now() };
     await expect(commit("owner", [write(`products/${product.id}`, product), write(`users/${uid}/cartItems/${item}`, cart)]), 200);
     return { product, cart };
@@ -87,7 +89,8 @@ function purchase({ product, cart }, { id = randomUUID(), offer, quote, override
     const claim = `users/${order.buyerId}/orderOperations/${order.sourceType}_${order.sourceId}`;
     const writes = [
         write(orderPath, order, { create: true, server: ["createdAt", "updatedAt"] }),
-        write(`products/${product.id}`, { stock: product.stock - cart.quantity, stockOrderId: id }, { patch: true }),
+        write(`products/${product.id}`, { stock: product.stock - cart.quantity, stockOrderId: id,
+            reservedStock: (product.reservedStock ?? 0) + cart.quantity }, { patch: true }),
         write(claim, { orderId: id }, { create: true }),
         write(`${orderPath}/events/${order.lastEventId}`,
             { actorId: order.buyerId, fromStatus: null, toStatus: "PENDING" }, { create: true, server: ["createdAt"] }),
@@ -116,7 +119,8 @@ async function placeCartOrder(fixture, id) {
             await request(uid, "POST", ":rollback", { transaction });
             return null;
         }
-        const pending = purchase({ ...fixture, product: { ...fixture.product, stock: remaining } }, { id });
+        const reservedStock = Number(listed.fields.reservedStock?.integerValue ?? 0);
+        const pending = purchase({ ...fixture, product: { ...fixture.product, stock: remaining, reservedStock } }, { id });
         const result = await commit(uid, pending.writes, transaction);
         if (result.status === 200) return id;
         if (result.data.error?.status !== "ABORTED") throw Error(JSON.stringify(result.data));
@@ -135,14 +139,13 @@ function transition(order, fromStatus, toStatus, actorId, stockWrite) {
     ];
 }
 
-async function proposalFixture(expiry) {
+async function proposalFixture(expiry, validUntil, status = 200) {
     const base = await fixture(3);
     const quote = randomUUID();
     const offer = randomUUID();
-    const validUntil = new Date(expiry.getTime() - 3600000).toISOString().slice(0, 10);
     const quoteDocument = {
         id: quote, buyerId: buyer, producerId: producer, productId: base.product.id, quantity: 2,
-        details: "", status: "PENDING", createdAt: Date.now(), updatedAt: Date.now(),
+        details: "", status: "PENDING", activeProposalId: null, createdAt: Date.now(), updatedAt: Date.now(),
     };
     quoteDocument.updatedAt = quoteDocument.createdAt;
     await expect(commit(buyer, [write(`quoteRequests/${quote}`, quoteDocument, { create: true })]), 200);
@@ -152,11 +155,88 @@ async function proposalFixture(expiry) {
     };
     offerDocument.updatedAt = offerDocument.createdAt;
     await expect(commit(expiry < new Date() ? "owner" : producer,
-        [write(`proposals/${offer}`, offerDocument, { create: true })]), 200);
-    return { base, quote, offer };
+        proposalWrites(quote, offerDocument)), status);
+    return { base, quote, offer, offerDocument };
+}
+
+function proposalWrites(quote, offer) {
+    return [
+        write(`proposals/${offer.id}`, offer, { create: true }),
+        write(`quoteRequests/${quote}`, { status: "PROPOSED", activeProposalId: offer.id }, { patch: true }),
+    ];
+}
+
+function adjustment(product, id, stock, quantity) {
+    return [
+        write(`products/${product.id}`, { stock: stock + quantity, lastStockAdjustmentId: id }, { patch: true }),
+        write(`products/${product.id}/stockAdjustments/${id}`, { ownerId: producer, quantity },
+            { create: true, server: ["createdAt"] }),
+    ];
+}
+
+async function replenish(product, id, quantity) {
+    const path = `products/${product.id}`;
+    for (let attempt = 0; attempt < 6; attempt++) {
+        const item = await read(producer, path);
+        const entry = await request(producer, "GET", `/${path}/stockAdjustments/${id}`);
+        if (entry.status === 200) {
+            assert.equal(entry.data.fields.quantity.integerValue, String(quantity));
+            return;
+        }
+        assert.equal(entry.status, 404);
+        const [update, receipt] = adjustment(product, id, Number(item.fields.stock.integerValue), quantity);
+        update.currentDocument = { updateTime: item.updateTime };
+        const outcome = await commit(producer, [update, receipt]);
+        if (outcome.status === 200) return;
+        if (![400, 403, 409].includes(outcome.status)) throw Error(JSON.stringify(outcome));
+    }
+    throw Error("No se pudo reponer con control de versión");
 }
 
 async function main() {
+    const profilePath = `users/${buyer}`;
+    const profile = { uid: buyer, names: "Ana", surnames: "Pérez", email: buyer + "@example.test", phone: "" };
+    const profileWrite = write(profilePath, profile, { create: true, server: ["createdAt", "updatedAt"] });
+    await expect(commit(producer, [profileWrite]), 403);
+    await expect(commit(buyer, [profileWrite]), 200);
+    await read(buyer, profilePath);
+    await expect(request(producer, "GET", `/${profilePath}`), 403);
+    await expect(commit(buyer, [write(profilePath, { email: "forged@example.test" },
+        { patch: true, server: ["updatedAt"] })]), 403);
+    await expect(commit("owner", [write(profilePath, { legacyNote: "preservar" }, { patch: true })]), 200);
+    await expect(commit(buyer, [write(profilePath, { phone: "123" }, { patch: true, server: ["updatedAt"] })]), 200);
+    await expect(commit(buyer, [write(profilePath, { legacyNote: "alterado" },
+        { patch: true, server: ["updatedAt"] })]), 403);
+
+    const categoryPath = "categories/textiles";
+    await expect(commit("owner", [write(categoryPath, { id: "textiles", name: "Textiles", description: "",
+        isActive: true, updatedAt: Date.now() })]), 200);
+    await read(buyer, categoryPath);
+    await expect(request(null, "GET", `/${categoryPath}`), 403);
+    await expect(commit(producer, [write(categoryPath, { isActive: false }, { patch: true })]), 403);
+    const id = randomUUID();
+    const productPath = `products/${id}`;
+    const product = { id, ownerId: producer, categoryId: "textiles", name: "Tejido", description: "",
+        priceCents: 2550, stock: 3, unit: "unidad", isActive: true };
+    const productWrite = write(productPath, product, { create: true, server: ["updatedAt"] });
+    await expect(commit(buyer, [productWrite]), 403);
+    await expect(commit(producer, [productWrite]), 200);
+    await expect(commit(producer, [write(productPath, { stock: 9 }, { patch: true, server: ["updatedAt"] })]), 403);
+    await expect(commit(producer, [write(productPath, { ownerId: buyer }, { patch: true, server: ["updatedAt"] })]), 403);
+    await expect(commit("owner", [write(productPath, { legacyNote: "preservar" }, { patch: true })]), 200);
+    await expect(commit(producer, [write(productPath, { description: "Tejido a mano" },
+        { patch: true, server: ["updatedAt"] })]), 200);
+
+    const cartId = randomUUID();
+    const cartPath = `users/${buyer}/cartItems/${cartId}`;
+    const line = { id: cartId, userId: buyer, productId: id, quantity: 1, updatedAt: Date.now() };
+    await expect(commit(buyer, [write(cartPath, { ...line, quantity: 1000 })]), 403);
+    await expect(commit(buyer, [write(cartPath, line)]), 200);
+    await expect(request(producer, "GET", `/${cartPath}`), 403);
+    await expect(commit(producer, [{ delete: name(cartPath) }]), 403);
+    await expect(commit(buyer, [write(cartPath, { productId: randomUUID() }, { patch: true })]), 403);
+    await expect(commit(buyer, [{ delete: name(cartPath) }]), 200);
+
     const base = await fixture(3);
     const order = purchase(base);
     await expect(commit(buyer, order.writes.filter((_, index) => index !== 1)), 403);
@@ -169,8 +249,59 @@ async function main() {
     await expect(commit("outsider", order.writes), 403);
     const insufficient = await fixture(1);
     await expect(commit(buyer, purchase(insufficient).writes), 403);
+    const oversized = await fixture(13, buyer, 15);
+    const failed = purchase(oversized);
+    const oversizedPath = `products/${oversized.product.id}`;
+    const oversizedCart = `users/${buyer}/cartItems/${oversized.cart.id}`;
+    await expect(commit(buyer, failed.writes), 403);
+    await expect(request(buyer, "GET", `/${failed.claim}`), 404);
+    assert.equal((await read(buyer, oversizedCart)).fields.quantity.integerValue, "15");
+    assert.equal((await read(buyer, oversizedPath)).fields.stock.integerValue, "13");
+    const independent = await fixture(3);
+    assert.ok(await placeCartOrder(independent, randomUUID()));
+    const fixed = { ...oversized, cart: { ...oversized.cart, quantity: 2, updatedAt: Date.now() } };
+    await expect(commit(buyer, [write(oversizedCart, fixed.cart)]), 200);
+    assert.equal(await placeCartOrder(fixed, failed.id), failed.id);
+    assert.equal(await placeCartOrder(fixed, failed.id), failed.id);
+    assert.equal((await read(buyer, oversizedPath)).fields.stock.integerValue, "11");
+    const restore = write(oversizedPath, { stock: 13, reservedStock: 0, stockOrderId: failed.id }, { patch: true });
+    await expect(commit(buyer, transition(failed, "PENDING", "CANCELED", buyer, restore)), 200);
+    await expect(commit(buyer, transition(failed, "PENDING", "CANCELED", buyer, restore)), 403);
+    assert.equal((await read(buyer, oversizedPath)).fields.stock.integerValue, "13");
+    assert.equal((await read(buyer, oversizedPath)).fields.reservedStock.integerValue, "0");
+    await expect(commit(producer, [write(oversizedPath, { isActive: false }, { patch: true, server: ["updatedAt"] })]), 200);
+    await expect(commit(buyer, [write(oversizedPath, { isActive: true }, { patch: true, server: ["updatedAt"] })]), 403);
+    await expect(commit(producer, [write(oversizedPath, { isActive: true }, { patch: true, server: ["updatedAt"] })]), 200);
+    assert.equal((await read(buyer, oversizedPath)).fields.stock.integerValue, "13");
+    const unverified = await fixture(3);
+    const { catalogVersion, ...unverifiedProduct } = unverified.product;
+    await expect(commit("owner", [write(`products/${unverifiedProduct.id}`, unverifiedProduct)]), 200);
+    await expect(commit(buyer, purchase(unverified).writes), 403);
+    for (const missing of ["catalogVersion", "stock", "unit", "updatedAt"]) {
+        const sample = await fixture(3);
+        const incomplete = { ...sample.product };
+        delete incomplete[missing];
+        const productPath = `products/${incomplete.id}`;
+        await expect(commit("owner", [write(productPath, incomplete)]), 200);
+        const id = randomUUID();
+        const createdAt = Date.now();
+        await expect(commit(buyer, [write(`quoteRequests/${id}`, { id, buyerId: buyer, producerId: producer,
+            productId: incomplete.id, quantity: 1, details: "", status: "PENDING", createdAt, updatedAt: createdAt },
+        { create: true })]), 403);
+        await expect(commit(buyer, purchase(sample).writes), 403);
+        assert.deepEqual((await read(buyer, productPath)).fields, fields(incomplete));
+        await read(buyer, `users/${buyer}/cartItems/${sample.cart.id}`);
+    }
+    const regularized = await fixture(3);
+    const oldProductPath = `products/legacy-textil-${randomUUID()}`;
+    regularized.product.id = oldProductPath.split("/").at(-1);
+    regularized.cart.productId = regularized.product.id;
+    await expect(commit("owner", [write(oldProductPath, regularized.product),
+        write(`users/${buyer}/cartItems/${regularized.cart.id}`, regularized.cart)]), 200);
+    await expect(commit(buyer, purchase(regularized).writes), 200);
 
     assert.equal(await placeCartOrder(base, order.id), order.id);
+    await expect(commit(buyer, [write(`users/${buyer}/cartItems/${base.cart.id}`, base.cart)]), 403);
     assert.equal(await placeCartOrder(base, order.id), order.id);
     assert.equal((await read(buyer, `products/${base.product.id}`)).fields.stock.integerValue, "1");
     await expect(commit(buyer, [write(`${order.orderPath}/events/${order.order.lastEventId}`,
@@ -180,7 +311,7 @@ async function main() {
     await expect(commit(buyer, transition(order, "PENDING", "CANCELED", buyer)), 403);
     await expect(commit(producer, transition(order, "PENDING", "CONFIRMED", producer)), 200);
     assert.equal((await read(buyer, `products/${base.product.id}`)).fields.stock.integerValue, "1");
-    const restock = write(`products/${base.product.id}`, { stock: 3, stockOrderId: order.id }, { patch: true });
+    const restock = write(`products/${base.product.id}`, { stock: 3, stockOrderId: order.id, reservedStock: 0 }, { patch: true });
     await expect(commit(buyer, transition(order, "CONFIRMED", "CANCELED", buyer, restock)), 200);
     await expect(commit(buyer, [restock]), 403);
     await expect(commit(buyer, transition(order, "CONFIRMED", "CANCELED", buyer, restock)), 403);
@@ -195,11 +326,14 @@ async function main() {
     ]);
     assert.equal(concurrent.filter(Boolean).length, 1);
 
-    const valid = await proposalFixture(new Date("2099-01-02T05:00:00Z"));
+    const valid = await proposalFixture(new Date("2099-01-01T05:00:00Z"), "2098-12-31");
+    await proposalFixture(new Date("2099-03-01T05:00:00Z"), "2099-02-28");
+    await proposalFixture(new Date("2099-03-01T05:00:00Z"), "2099-03-01", 403);
+    await proposalFixture(new Date("2096-03-01T05:00:00Z"), "2096-02-29");
     const acceptance = purchase(valid.base, { offer: valid.offer, quote: valid.quote, price: 2400 });
     await expect(commit(buyer, acceptance.writes), 200);
     await expect(commit(buyer, purchase(valid.base, { offer: valid.offer, quote: valid.quote, price: 2400 }).writes), 403);
-    const old = await proposalFixture(new Date("2000-01-02T05:00:00Z"));
+    const old = await proposalFixture(new Date("2000-01-02T05:00:00Z"), "2000-01-01");
     await expect(commit(buyer, purchase(old.base, { offer: old.offer, quote: old.quote, price: 2400 }).writes), 403);
     const invalidExpiryId = randomUUID();
     const createdAt = Date.now();
@@ -208,7 +342,159 @@ async function main() {
         status: "PENDING", validUntil: "2099-01-01", expiresAt: new Date("2099-01-02T00:00:00Z"),
         unitPriceCents: 2400, totalCents: 4800, estimatedDays: 2, createdAt, updatedAt: createdAt,
     }, { create: true })]), 403);
-    console.log("Spark: reserva, concurrencia, idempotencia, importes, participantes, propuestas y reposición verificados.");
+    const withoutExpiry = { ...valid.offerDocument, id: randomUUID(), status: "PENDING" };
+    delete withoutExpiry.expiresAt;
+    await expect(commit("owner", [write(`proposals/${withoutExpiry.id}`, withoutExpiry)]), 200);
+    await read(buyer, `proposals/${withoutExpiry.id}`);
+    await expect(commit(buyer, [write(`proposals/${withoutExpiry.id}`, { status: "REJECTED" }, { patch: true })]), 403);
+
+    const retry = await proposalFixture(new Date("2099-01-01T05:00:00Z"), "2098-12-31");
+    const replacement = { ...retry.offerDocument, id: randomUUID(), details: "Tejido a medida" };
+    await expect(commit(producer, proposalWrites(retry.quote, replacement)), 403);
+    await expect(commit(buyer, [write(`proposals/${retry.offer}`, { status: "REJECTED" }, { patch: true })]), 200);
+    await expect(commit(producer, proposalWrites(retry.quote, { ...replacement, details: "a".repeat(1001) })), 403);
+    // An unsent operation keeps its UUID across a simulated loss of connectivity.
+    const offline = new AbortController();
+    offline.abort();
+    await assert.rejects(fetch(`${url}:commit`, {
+        method: "POST", headers: { authorization: `Bearer ${token(producer)}`, "content-type": "application/json" },
+        body: JSON.stringify({ writes: proposalWrites(retry.quote, replacement) }),
+        signal: offline.signal,
+    }), { name: "AbortError" });
+    assert.equal((await read(buyer, `quoteRequests/${retry.quote}`)).fields.activeProposalId.stringValue, retry.offer);
+    const competing = await Promise.all([
+        commit(producer, proposalWrites(retry.quote, replacement)),
+        commit(producer, proposalWrites(retry.quote, { ...replacement, id: randomUUID() })),
+    ]);
+    assert.equal(competing.filter(result => result.status === 200).length, 1);
+    const linked = (await read(buyer, `quoteRequests/${retry.quote}`)).fields.activeProposalId.stringValue;
+    assert.equal((await read(buyer, `proposals/${linked}`)).fields.details.stringValue, replacement.details);
+    await expect(commit(producer, proposalWrites(retry.quote, { ...replacement, id: linked })), 403);
+    await expect(commit(buyer, purchase(retry.base, { offer: retry.offer, quote: retry.quote, price: 2400 }).writes), 403);
+    const lifecycle = purchase(retry.base, { offer: linked, quote: retry.quote, price: 2400 });
+    await expect(commit(buyer, lifecycle.writes), 200);
+    const lifecycleStock = `products/${retry.base.product.id}`;
+    const stockState = async () => {
+        const item = (await read(producer, lifecycleStock)).fields;
+        return [Number(item.stock.integerValue), Number(item.reservedStock.integerValue)];
+    };
+    assert.deepEqual(await stockState(), [1, 2]);
+    assert.equal((await read(buyer, lifecycle.claim)).fields.orderId.stringValue, lifecycle.id);
+    await expect(commit(buyer, purchase(retry.base, { offer: linked, quote: retry.quote, price: 2400 }).writes), 403);
+    await expect(commit(buyer, transition(lifecycle, "PENDING", "CONFIRMED", buyer)), 403);
+    await expect(commit(producer, transition(lifecycle, "PENDING", "CONFIRMED", producer)), 200);
+    assert.deepEqual(await stockState(), [1, 2]);
+    const consume = write(lifecycleStock, { reservedStock: 0, stockOrderId: lifecycle.id }, { patch: true });
+    await expect(commit(producer, transition(lifecycle, "CONFIRMED", "IN_PRODUCTION", producer, consume)), 200);
+    assert.deepEqual(await stockState(), [1, 0]);
+    await expect(commit(producer, transition(lifecycle, "IN_PRODUCTION", "SHIPPED", producer)), 200);
+    await expect(commit(producer, transition(lifecycle, "SHIPPED", "DELIVERED", producer)), 403);
+    await expect(commit(buyer, transition(lifecycle, "SHIPPED", "DELIVERED", buyer)), 200);
+    assert.deepEqual(await stockState(), [1, 0]);
+    for (const participant of [buyer, producer]) {
+        assert.equal((await read(participant, lifecycle.orderPath)).fields.status.stringValue, "DELIVERED");
+        const events = await expect(request(participant, "GET", `/${lifecycle.orderPath}/events`), 200);
+        const sorted = events.documents.sort((a, b) =>
+            a.fields.createdAt.timestampValue.localeCompare(b.fields.createdAt.timestampValue));
+        assert.deepEqual(sorted.map(event => event.fields.toStatus.stringValue),
+            ["PENDING", "CONFIRMED", "IN_PRODUCTION", "SHIPPED", "DELIVERED"]);
+        assert.deepEqual(sorted.map(event => event.fields.actorId.stringValue),
+            [buyer, producer, producer, producer, buyer]);
+    }
+    await expect(commit(producer, proposalWrites(retry.quote, { ...replacement, id: randomUUID() })), 403);
+    await expect(commit(producer, proposalWrites(old.quote, {
+        ...replacement, id: randomUUID(), requestId: old.quote,
+    })), 200);
+
+    const historicalOffer = await proposalFixture(new Date("2099-01-01T05:00:00Z"), "2098-12-31");
+    const legacyDoc = (await read(buyer, `quoteRequests/${historicalOffer.quote}`)).fields;
+    assert.equal(legacyDoc.activeProposalId.stringValue, historicalOffer.offer);
+    const superseded = { ...historicalOffer.offerDocument, id: randomUUID(), status: "REPLACED" };
+    await expect(commit("owner", [write(`proposals/${superseded.id}`, superseded)]), 200);
+    await expect(commit(buyer,
+        purchase(historicalOffer.base, { offer: superseded.id, quote: historicalOffer.quote, price: 2400 }).writes), 403);
+    const unreviewed = randomUUID();
+    await expect(commit("owner", [write(`quoteRequests/${unreviewed}`, {
+        id: unreviewed, buyerId: buyer, producerId: producer, productId: historicalOffer.base.product.id,
+        quantity: 2, details: "", status: "PENDING", createdAt: Date.now(), updatedAt: Date.now(),
+    })]), 200);
+    await expect(commit(producer, proposalWrites(unreviewed, {
+        ...replacement, id: randomUUID(), requestId: unreviewed,
+    })), 403);
+
+    const inventory = await fixture(8);
+    const opId = randomUUID();
+    const writes = adjustment(inventory.product, opId, 8, 3);
+    await expect(commit(producer, [writes[0]]), 403);
+    await expect(commit(producer, [writes[1]]), 403);
+    await expect(commit(buyer, writes), 403);
+    const inventoryOrder = await Promise.all([
+        replenish(inventory.product, opId, 3),
+        replenish(inventory.product, randomUUID(), 5),
+        placeCartOrder(inventory, randomUUID()),
+    ]).then(results => results[2]);
+    assert.ok(inventoryOrder);
+    await replenish(inventory.product, opId, 3);
+    const path = `products/${inventory.product.id}`;
+    assert.equal((await read(buyer, path)).fields.stock.integerValue, "14");
+    const pending = { orderPath: `orders/${inventoryOrder}` };
+    const cancellation = async () => {
+        for (let attempt = 0; attempt < 5; attempt++) {
+            const current = await read(buyer, path);
+            const update = write(path, { stock: Number(current.fields.stock.integerValue) + 2,
+                stockOrderId: inventoryOrder, reservedStock: 0 },
+                { patch: true, version: current.updateTime });
+            const result = await commit(buyer, transition(pending, "PENDING", "CANCELED", buyer, update));
+            if (result.status === 200) return;
+            assert.ok([400, 403, 409].includes(result.status), JSON.stringify(result));
+        }
+        throw Error("No se pudo cancelar con control de versión");
+    };
+    await Promise.all([cancellation(), replenish(inventory.product, randomUUID(), 7)]);
+    assert.equal((await read(buyer, path)).fields.stock.integerValue, "23");
+    const capped = await fixture(2147483647);
+    const cappedOrder = purchase(capped);
+    await expect(commit(buyer, cappedOrder.writes), 200);
+    await expect(commit(producer, adjustment(capped.product, randomUUID(), 2147483645, 1)), 403);
+    await expect(commit(producer, transition(cappedOrder, "PENDING", "CONFIRMED", producer)), 200);
+    await expect(commit(producer, transition(cappedOrder, "CONFIRMED", "IN_PRODUCTION", producer)), 403);
+    const cappedPath = `products/${capped.product.id}`;
+    await expect(commit(producer, transition(cappedOrder, "CONFIRMED", "IN_PRODUCTION", producer,
+        write(cappedPath, { reservedStock: 0, stockOrderId: cappedOrder.id }, { patch: true }))), 200);
+    await replenish(capped.product, randomUUID(), 2);
+    assert.equal((await read(buyer, cappedPath)).fields.stock.integerValue, "2147483647");
+    await expect(commit(producer, [write(`${path}/stockAdjustments/${opId}`, { quantity: 4 }, { patch: true })]), 403);
+    const legacyId = randomUUID();
+    const legacyInventory = await fixture(3);
+    const legacyProductPath = `products/${legacyInventory.product.id}`;
+    const legacy = { ...order.order, id: legacyId, sourceId: "old-cart", status: "PENDING", createdDate: "2025-10-12",
+        items: [{ productId: legacyInventory.product.id, name: "Tejido", quantity: 2, unitPriceCents: 2550 }],
+        shippingCents: 0, events: [{ actorId: buyer, from: null, to: "PENDING", createdAt: 1760245200000 }] };
+    await expect(commit("owner", [write(`orders/${legacyId}`, legacy),
+        write(`users/${buyer}/orderOperations/CART_old-cart`, { orderId: legacyId }),
+        write(legacyProductPath, { reservedStock: 2 }, { patch: true })]), 200);
+    await read(buyer, `orders/${legacyId}`);
+    const query = (uid, collectionId, where) => request(uid, "POST", ":runQuery", {
+        structuredQuery: { from: [{ collectionId }], ...(where ? { where } : {}) }
+    });
+    for (const collection of ["orders", "quoteRequests", "proposals"]) {
+        for (const [fieldPath, uid] of [["buyerId", buyer], ["producerId", producer]]) {
+            const where = { fieldFilter: { field: { fieldPath }, op: "EQUAL", value: value(uid) } };
+            await expect(query(uid, collection, where), 200);
+            await expect(query("outsider", collection, where), 403);
+        }
+        await expect(query(buyer, collection), 403);
+    }
+    await expect(request("outsider", "GET", `/orders/${legacyId}`), 403);
+    const historical = { orderPath: `orders/${legacyId}` };
+    await expect(commit(producer, transition(historical, "PENDING", "CONFIRMED", producer)), 403);
+    await expect(commit(buyer, transition(historical, "PENDING", "CANCELED", buyer,
+        write(legacyProductPath, { stock: 5, reservedStock: 0, stockOrderId: legacyId }, { patch: true }))), 403);
+    const historicalInventory = (await read(buyer, legacyProductPath)).fields;
+    assert.equal(historicalInventory.stock.integerValue, "3");
+    assert.equal(historicalInventory.reservedStock.integerValue, "2");
+    assert.equal((await read(buyer, historical.orderPath)).fields.status.stringValue, "PENDING");
+    console.log("Firestore: compra, cancelación, concurrencia, reposición, idempotencia, importes, participantes, historial y vigencia.");
 }
 
 main().catch(error => { console.error(error); process.exitCode = 1; });

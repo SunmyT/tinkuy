@@ -16,7 +16,11 @@ internal fun ProposalEntity.toModel() = Proposal(
     validUntil = validUntil,
     status = ProposalStatus.valueOf(status),
     createdAt = createdAt,
-    updatedAt = updatedAt
+    updatedAt = updatedAt,
+    remoteDecisionAllowed = syncStatus != SyncStatus.REMOTE_HISTORY.name,
+    syncStatus = syncStatus,
+    details = details,
+    syncError = lastSyncError
 )
 
 internal fun Proposal.toEntity(
@@ -35,5 +39,6 @@ internal fun Proposal.toEntity(
     createdAt = createdAt,
     updatedAt = updatedAt,
     syncStatus = syncStatus.name,
-    lastSyncError = lastSyncError
+    lastSyncError = lastSyncError,
+    details = details
 )

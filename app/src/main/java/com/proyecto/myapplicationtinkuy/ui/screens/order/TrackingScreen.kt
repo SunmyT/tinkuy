@@ -75,13 +75,16 @@ internal fun TrackingScreen(
                         )
                     }
 
-                    if (order.syncStatus == SyncStatus.SYNCED) OrderBadge(order.status)
+                    if (order.syncStatus in setOf(SyncStatus.SYNCED, SyncStatus.REMOTE_HISTORY)) OrderBadge(order.status)
                     else Text(if (order.lastSyncError == null) "Pendiente de sincronizar" else "Requiere revisión")
                 }
 
                 Text(
-                    if (order.syncStatus == SyncStatus.SYNCED) order.status.detail
-                    else "Pedido guardado localmente. Pendiente de validación del servidor.",
+                    when (order.syncStatus) {
+                        SyncStatus.REMOTE_HISTORY -> "Pedido histórico de solo lectura."
+                        SyncStatus.SYNCED -> order.status.detail
+                        else -> "Pedido guardado localmente. Pendiente de validación del servidor."
+                    },
                     color = Muted,
                     style = MaterialTheme.typography.bodyMedium
                 )
@@ -111,7 +114,8 @@ internal fun TrackingScreen(
                 events.forEach { event ->
                     val eventDate = java.time.Instant.ofEpochMilli(event.createdAt)
                         .atZone(java.time.ZoneId.systemDefault()).toLocalDate()
-                    val pending = order.syncStatus != SyncStatus.SYNCED && event == events.lastOrNull()
+                    val pending = order.syncStatus in setOf(SyncStatus.PENDING_CREATE, SyncStatus.PENDING_UPDATE) &&
+                        event == events.lastOrNull()
                     val label = if (pending) "${event.to.label} (pendiente)" else event.to.label
                     Text("$label · ${eventDate.format(dateFormat)}", color = Muted)
                 }

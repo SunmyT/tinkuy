@@ -26,6 +26,7 @@ internal class CatalogSync @Inject constructor(
         val categories = firestore.collection("categories").get(Source.SERVER).await()
         if (!active(uid)) return
         database.withTransaction {
+            if (!active(uid)) return@withTransaction
             val dao = database.categoryDao()
             val changed = categories.documents.mapNotNull { doc ->
                 val name = doc.getString("name") ?: return@mapNotNull null
@@ -63,7 +64,7 @@ internal class CatalogSync @Inject constructor(
                         "unit" to candidate.unit, "imagePath" to candidate.imagePath,
                         "isActive" to candidate.isActive, "producer" to candidate.producer,
                         "region" to candidate.region, "updatedAt" to FieldValue.serverTimestamp(),
-                        "writeRevision" to revision
+                        "writeRevision" to revision, "catalogVersion" to 1
                     )
                     val category = candidate.categoryId ?: return@runTransaction false
                     updates["categoryId"] = category
@@ -82,6 +83,7 @@ internal class CatalogSync @Inject constructor(
         val snapshot = collection.get(Source.SERVER).await()
         if (!active(uid)) return
         database.withTransaction {
+            if (!active(uid)) return@withTransaction
             for (doc in snapshot.documents) {
                 val incoming = doc.toProduct() ?: continue
                 val old = dao.getById(incoming.id)
@@ -107,11 +109,11 @@ internal class CatalogSync @Inject constructor(
     }
 
     private fun DocumentSnapshot.toProduct(): ProductEntity? {
-        val owner = getString("ownerId")?.takeIf { it.isNotBlank() && it != "unassigned" } ?: return null
-        if (getString("id") != id) return null
+        val owner = (get("ownerId") as? String)?.takeIf { it.isNotBlank() && it != "unassigned" } ?: return null
+        if (get("id") != id) return null
         val name = getString("name") ?: return null
-        val stock = getLong("stock")?.takeIf { it in 0..Int.MAX_VALUE } ?: return null
-        val price = getLong("priceCents")?.takeIf { it > 0 } ?: return null
+        val stock = (get("stock") as? Long)?.takeIf { it in 0..Int.MAX_VALUE } ?: return null
+        val price = (get("priceCents") as? Long)?.takeIf { it > 0 } ?: return null
         val updated = micros("updatedAt") ?: return null
         return ProductEntity(id, owner, getString("categoryId"), name, getString("description").orEmpty(),
             price, stock.toInt(), getString("unit").orEmpty(), getString("imagePath").orEmpty(),
@@ -122,6 +124,7 @@ internal class CatalogSync @Inject constructor(
 
 private fun DocumentSnapshot.micros(key: String): Long? = when (val value = get(key)) {
     is Timestamp -> value.seconds * 1_000_000 + value.nanoseconds / 1_000
-    is Number -> value.toLong().let { if (it < 10_000_000_000_000L) it * 1000 else it }
+    is Number -> if (value.toLong() in 946684800000000L..4102444800000000L &&
+        value.toLong().toDouble() == value.toDouble()) value.toLong() else remoteMillis(value)?.times(1000)
     else -> null
 }

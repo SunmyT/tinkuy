@@ -24,7 +24,10 @@ import kotlinx.coroutines.launch
  * no llaman al Dao ni al repositorio.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
-class ProductViewModel(private val repository: ProductRepository) : ViewModel() {
+class ProductViewModel(
+    private val repository: ProductRepository,
+    private val replenishStock: (suspend (String, String, String, Int) -> Unit)? = null
+) : ViewModel() {
     private val attempt = MutableStateFlow(0)
 
     val categories = repository.observeCategories()
@@ -57,7 +60,25 @@ class ProductViewModel(private val repository: ProductRepository) : ViewModel() 
         onSaved(saved)
     }
 
-    fun deactivate(id: String, ownerId: String) = run { repository.deactivate(id, ownerId) }
+    fun setActive(id: String, ownerId: String, active: Boolean) = run { repository.setActive(id, ownerId, active) }
+
+    val canReplenish = replenishStock != null
+    private val _replenishing = MutableStateFlow(false)
+    val replenishing: StateFlow<Boolean> = _replenishing
+
+    fun replenish(uid: String, id: String, operation: String, quantity: Int, onSaved: () -> Unit) {
+        val replenish = replenishStock ?: return
+        if (_replenishing.value) return
+        _replenishing.value = true
+        run {
+            try {
+                replenish(uid, id, operation, quantity)
+                onSaved()
+            } finally {
+                _replenishing.value = false
+            }
+        }
+    }
 
     private fun run(block: suspend () -> Unit) {
         _actionError.value = null

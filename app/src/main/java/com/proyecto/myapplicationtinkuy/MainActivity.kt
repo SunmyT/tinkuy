@@ -21,6 +21,7 @@ class MainActivity : ComponentActivity() {
     @Inject internal lateinit var repositories: MarketplaceRepositories
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        setTheme(R.style.Theme_MyApplicationTinkuy)
         super.onCreate(savedInstanceState)
         val lightBars = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.WHITE)
         enableEdgeToEdge(statusBarStyle = lightBars, navigationBarStyle = lightBars)

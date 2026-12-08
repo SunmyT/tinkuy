@@ -43,6 +43,7 @@ import com.proyecto.myapplicationtinkuy.ui.theme.TinkuyGreen
 internal fun DetailScreen(
     product: CatalogProduct,
     canTrade: Boolean,
+    canAdd: Boolean,
     go: (Screen) -> Unit,
     back: () -> Unit,
     isFavorite: Boolean,
@@ -107,7 +108,7 @@ internal fun DetailScreen(
                 }
 
                 Text(
-                    text = if (product.hasIdentifiedOwner) "" else "Foto referencial",
+                    text = "Foto referencial",
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(12.dp)
@@ -325,7 +326,7 @@ internal fun DetailScreen(
             BlackButton(
                 label = if (cartBusy) "Guardando…" else "Agregar",
                 modifier = Modifier.weight(1f),
-                enabled = canTrade && !cartBusy,
+                enabled = canTrade && canAdd && !cartBusy,
                 action = add
             )
             }

@@ -3,7 +3,12 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp) // NUEVO (Room)
-    id("com.google.gms.google-services")
+    id("com.google.gms.google-services") apply false
+}
+
+val firebaseDemo = providers.gradleProperty("tinkuyFirebaseEmulators").orNull == "true"
+if (!firebaseDemo) {
+    apply(plugin = "com.google.gms.google-services")
 }
 
 android {
@@ -21,7 +26,10 @@ android {
         buildConfigField("boolean", "COMMERCIAL_SYNC_ENABLED",
             (providers.gradleProperty("tinkuyCommercialSync").orNull == "true").toString())
         buildConfigField("boolean", "FIREBASE_EMULATORS", "false")
+        buildConfigField("String", "FIREBASE_EMULATOR_HOST", "\"10.0.2.2\"")
         manifestPlaceholders["tinkuyEmulatorMode"] = "false"
+        manifestPlaceholders["tinkuyFirebaseDefaultInit"] = "true"
+        manifestPlaceholders["tinkuyAppLabel"] = "@string/app_name"
         for ((field, property) in mapOf("CLOUDINARY_CLOUD" to "tinkuyCloudinaryCloudName",
             "CLOUDINARY_PRODUCTS_PRESET" to "tinkuyCloudinaryProductsPreset",
             "CLOUDINARY_PROFILES_PRESET" to "tinkuyCloudinaryProfilesPreset")) {
@@ -33,9 +41,16 @@ android {
 
     buildTypes {
         debug {
-            val emulators = providers.gradleProperty("tinkuyFirebaseEmulators").orNull == "true"
-            buildConfigField("boolean", "FIREBASE_EMULATORS", emulators.toString())
-            manifestPlaceholders["tinkuyEmulatorMode"] = emulators.toString()
+            val emulatorHost = providers.gradleProperty("tinkuyEmulatorHost").orElse("10.0.2.2").get()
+            require(emulatorHost in setOf("10.0.2.2", "127.0.0.1"))
+            buildConfigField("boolean", "FIREBASE_EMULATORS", firebaseDemo.toString())
+            buildConfigField("String", "FIREBASE_EMULATOR_HOST", "\"$emulatorHost\"")
+            manifestPlaceholders["tinkuyEmulatorMode"] = firebaseDemo.toString()
+            manifestPlaceholders["tinkuyFirebaseDefaultInit"] = (!firebaseDemo).toString()
+            if (firebaseDemo) {
+                applicationIdSuffix = ".demo"
+                manifestPlaceholders["tinkuyAppLabel"] = "Tinkuy Demo USB"
+            }
         }
         release {
             isMinifyEnabled = false
@@ -53,6 +68,12 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+}
+
+androidComponents {
+    beforeVariants(selector().withBuildType("release")) { variant ->
+        if (firebaseDemo) variant.enable = false
     }
 }
 

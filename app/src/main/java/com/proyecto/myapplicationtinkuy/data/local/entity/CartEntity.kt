@@ -8,7 +8,8 @@ import androidx.room.PrimaryKey
 @Entity(tableName = "carts")
 data class CartEntity(
     @PrimaryKey @ColumnInfo(name = "owner_id") val ownerId: String,
-    @ColumnInfo(name = "checkout_id") val checkoutId: String
+    @ColumnInfo(name = "checkout_id") val checkoutId: String,
+    @ColumnInfo(name = "checkout_error") val checkoutError: String? = null
 )
 
 @Entity(
@@ -27,5 +28,6 @@ data class CartItemEntity(
     val quantity: Int,
     @ColumnInfo(defaultValue = "''") val id: String = "",
     @ColumnInfo(name = "updated_at", defaultValue = "0") val updatedAt: Long = 0,
-    @ColumnInfo(name = "sync_status", defaultValue = "'PENDING_CREATE'") val syncStatus: String = "PENDING_CREATE"
+    @ColumnInfo(name = "sync_status", defaultValue = "'PENDING_CREATE'") val syncStatus: String = "PENDING_CREATE",
+    @ColumnInfo(name = "checkout_rejection") val checkoutRejection: String? = null
 )

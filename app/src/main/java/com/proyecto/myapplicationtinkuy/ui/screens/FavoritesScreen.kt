@@ -27,12 +27,13 @@ import com.proyecto.myapplicationtinkuy.ui.theme.TinkuyGreen
 @Composable
 internal fun FavoritesScreen(
     go: (Screen) -> Unit,
+    back: () -> Unit,
     products: List<CatalogProduct>,
     openProduct: (CatalogProduct) -> Unit,
     loadMessage: String? = null
 ) = Page(Screen.Favorites, go) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Header("Favoritos") { go(Screen.Home) }
+        Header("Favoritos", back = back)
         when {
             loadMessage != null -> Text(loadMessage, Modifier.padding(24.dp), color = Muted)
             products.isEmpty() -> Column(

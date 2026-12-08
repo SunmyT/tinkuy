@@ -43,7 +43,7 @@ internal class RoomOrderRepository(
         events.map { it.toModel() }
     }
 
-    private suspend fun findBySource(buyerId: String, type: OrderSourceType, sourceId: String): ShopOrder? =
+    internal suspend fun findBySource(buyerId: String, type: OrderSourceType, sourceId: String): ShopOrder? =
         dao.findBySource(buyerId, type.name, sourceId)?.toModel()
 
     override suspend fun create(
@@ -101,6 +101,12 @@ internal class RoomOrderRepository(
         val updated = database.withTransaction {
             val current = dao.findById(orderId)
                 ?: throw NoSuchElementException("No existe el pedido $orderId")
+            require(current.order.syncStatus != SyncStatus.REMOTE_HISTORY.name) { "El pedido histórico es de solo lectura." }
+            if (com.proyecto.myapplicationtinkuy.BuildConfig.COMMERCIAL_SYNC_ENABLED) {
+                require(current.order.syncStatus == SyncStatus.SYNCED.name) {
+                    "Espera la confirmación del servidor antes de cambiar el estado."
+                }
+            }
             require(actorId != UNASSIGNED_PRODUCER &&
                 (actorId == current.order.buyerId || actorId == current.order.producerId)) {
                 "Solo un participante puede cambiar el estado del pedido."

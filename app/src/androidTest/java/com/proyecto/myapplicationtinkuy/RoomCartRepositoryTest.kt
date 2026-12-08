@@ -8,6 +8,10 @@ import com.proyecto.myapplicationtinkuy.data.local.AppDatabase
 import com.proyecto.myapplicationtinkuy.data.repository.CartChangedException
 import com.proyecto.myapplicationtinkuy.data.repository.RoomCartRepository
 import com.proyecto.myapplicationtinkuy.data.repository.RoomOrderRepository
+import com.proyecto.myapplicationtinkuy.data.repository.ProductRepositoryImpl
+import com.proyecto.myapplicationtinkuy.sync.discardRejectedPurchase
+import com.proyecto.myapplicationtinkuy.model.order.OrderStatus
+import org.junit.Assert.assertNull
 import java.util.UUID
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
@@ -21,6 +25,72 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class RoomCartRepositoryTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
+
+    @Test
+    fun rejectedPurchaseUnlocksOnlyItsLineAndKeepsInventory() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        try {
+            val buyer = "buyer-regression"
+            val producer = "producer-regression"
+            val first = Product.Alpaca.toEntity().copy(ownerId = producer, stock = 15)
+            val second = Product.Coffee.toEntity().copy(ownerId = producer, stock = 8)
+            db.productDao().upsertAll(listOf(first, second))
+            val cart = RoomCartRepository(db)
+            cart.changeQuantity(buyer, first.id, 15)
+            val draft = cart.checkout(buyer, cart.observeByOwner(buyer).first().checkoutId)
+            db.productDao().upsert(first.copy(stock = 13))
+            assertTrue(runCatching { cart.changeQuantity(buyer, first.id, -1) }.isFailure)
+            val candidate = checkNotNull(db.orderDao().findById(draft.id))
+            discardRejectedPurchase(db, candidate, "Stock insuficiente.", stillActive = { false })
+            assertEquals(candidate, db.orderDao().findById(draft.id))
+            discardRejectedPurchase(db, candidate, "Stock insuficiente.", stillActive = { true })
+            assertNull(db.orderDao().findById(draft.id))
+            assertTrue(db.orderDao().eventHistory(draft.id).isEmpty())
+            assertEquals(13, db.productDao().getById(first.id)?.stock)
+            assertTrue(cart.observeByOwner(buyer).first().checkoutError.orEmpty().contains("Stock insuficiente"))
+
+            db.productDao().upsert(first)
+            cart.changeQuantity(buyer, second.id, 1)
+            val snapshot = cart.observeByOwner(buyer).first()
+            assertEquals(setOf(second.id), snapshot.checkoutProducts)
+            assertEquals(setOf(first.id), snapshot.rejectedProducts)
+            val independent = cart.checkout(buyer, snapshot.checkoutId)
+            assertEquals(second.id, independent.items.single().productId)
+            db.productDao().upsert(first.copy(stock = 13))
+            assertTrue(runCatching { cart.changeQuantity(buyer, first.id, 1) }.isFailure)
+            cart.changeQuantity(buyer, first.id, -1)
+            assertEquals(14, cart.observeByOwner(buyer).first().items.first { it.productId == first.id }.quantity)
+            cart.changeQuantity(buyer, first.id, -14)
+            assertEquals(setOf(second.id), cart.observeByOwner(buyer).first().items.map { it.productId }.toSet())
+
+            val committed = checkNotNull(db.orderDao().findById(independent.id))
+            db.orderDao().saveOrder(committed.order.copy(syncStatus = "SYNCED"))
+            discardRejectedPurchase(db, committed, "Resultado obsoleto.", stillActive = { true })
+            assertEquals("SYNCED", db.orderDao().findById(independent.id)?.order?.syncStatus)
+            val canceled = RoomOrderRepository(db).updateStatus(independent.id, OrderStatus.CANCELED, buyer)
+            assertEquals(OrderStatus.CANCELED, canceled.status)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun ownerCanReactivateWithoutChangingStock() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        try {
+            val product = Product.Alpaca.toEntity().copy(ownerId = "owner", stock = 13, isActive = false)
+            db.productDao().upsert(product)
+            val repository = ProductRepositoryImpl(db.productDao(), db.categoryDao())
+            assertTrue(runCatching { repository.setActive(product.id, "another", true) }.isFailure)
+            repository.setActive(product.id, "owner", true)
+            val restored = checkNotNull(db.productDao().getById(product.id))
+            assertTrue(restored.isActive)
+            assertEquals(product.stock, restored.stock)
+            assertEquals(product.priceCents, restored.priceCents)
+        } finally {
+            db.close()
+        }
+    }
 
     @Test
     fun savedCartIsIsolatedAndRetainedUntilConfirmation() = runBlocking {

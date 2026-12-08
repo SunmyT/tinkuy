@@ -44,11 +44,11 @@ interface ProductDao {
     ): Int
 
     @Query("""
-        UPDATE products SET is_active = 0, write_revision = :revision, last_sync_error = NULL,
+        UPDATE products SET is_active = :active, write_revision = :revision, last_sync_error = NULL,
           sync_status = CASE WHEN sync_status = 'PENDING_CREATE' THEN 'PENDING_CREATE' ELSE 'PENDING_UPDATE' END
         WHERE id = :id AND owner_id = :uid
     """)
-    suspend fun deactivateOwned(id: String, uid: String, revision: String): Int
+    suspend fun setActiveOwned(id: String, uid: String, active: Boolean, revision: String): Int
 
     @Upsert
     suspend fun upsertAll(items: List<ProductEntity>)

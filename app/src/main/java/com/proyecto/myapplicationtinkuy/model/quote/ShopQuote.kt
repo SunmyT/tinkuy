@@ -7,7 +7,8 @@ internal data class ShopQuote(
     val quantity: Int,
     val note: String,
     val createdAtMillis: Long,
-    val productId: String = ""
+    val productId: String = "",
+    val syncStatus: String = "PENDING_CREATE"
 )
 
 internal const val MAX_QUOTE_NOTE_LENGTH = 1000

@@ -3,6 +3,13 @@ package com.proyecto.myapplicationtinkuy.ui.components
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.Alignment
+import com.proyecto.myapplicationtinkuy.AppIcon
+import com.proyecto.myapplicationtinkuy.TinkuyIcon
+import com.proyecto.myapplicationtinkuy.ui.theme.AppBackground
+import com.proyecto.myapplicationtinkuy.ui.theme.Muted
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -10,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import com.proyecto.myapplicationtinkuy.BuildConfig
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlinx.coroutines.Dispatchers
@@ -17,6 +25,10 @@ import kotlinx.coroutines.withContext
 
 @Composable
 internal fun CloudPhoto(url: String?, modifier: Modifier, placeholder: @Composable (Modifier) -> Unit) {
+    if (BuildConfig.FIREBASE_EMULATORS) {
+        placeholder(modifier)
+        return
+    }
     val bitmap by produceState<ImageBitmap?>(null, url) {
         value = null
         val parsed = url?.let(Uri::parse)
@@ -44,4 +56,11 @@ internal fun CloudPhoto(url: String?, modifier: Modifier, placeholder: @Composab
     val image = bitmap
     if (image == null) placeholder(modifier)
     else Image(image, contentDescription = null, modifier = modifier, contentScale = ContentScale.Crop)
+}
+
+@Composable
+internal fun ProductPhotoPlaceholder(modifier: Modifier) {
+    Box(modifier.background(AppBackground), contentAlignment = Alignment.Center) {
+        TinkuyIcon(AppIcon.Photo, tint = Muted, contentDescription = "Sin foto del producto")
+    }
 }

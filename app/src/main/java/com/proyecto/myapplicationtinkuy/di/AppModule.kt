@@ -6,13 +6,13 @@ import com.google.firebase.FirebaseOptions
 import com.proyecto.myapplicationtinkuy.BuildConfig
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.storage.FirebaseStorage
 import com.proyecto.myapplicationtinkuy.data.MarketplaceRepositories
 import com.proyecto.myapplicationtinkuy.data.auth.AuthRepository
 import com.proyecto.myapplicationtinkuy.data.auth.FirebaseAuthRepository
 import com.proyecto.myapplicationtinkuy.data.local.AppDatabase
 import com.proyecto.myapplicationtinkuy.data.repository.BuyerRepository
 import com.proyecto.myapplicationtinkuy.data.repository.RoomBuyerRepository
+import com.proyecto.myapplicationtinkuy.data.remote.StockAdjustmentsRemote
 import com.proyecto.myapplicationtinkuy.sync.ProfileSync
 import com.proyecto.myapplicationtinkuy.sync.SyncParticipant
 import com.proyecto.myapplicationtinkuy.sync.SyncScheduler
@@ -47,16 +47,13 @@ internal object AppModule {
 
     @Provides @Singleton
     fun firebaseAuth(app: FirebaseApp): FirebaseAuth = FirebaseAuth.getInstance(app).apply {
-        if (BuildConfig.FIREBASE_EMULATORS) useEmulator("10.0.2.2", 9099)
+        if (BuildConfig.FIREBASE_EMULATORS) useEmulator(BuildConfig.FIREBASE_EMULATOR_HOST, 9099)
     }
 
     @Provides @Singleton
     fun firestore(app: FirebaseApp): FirebaseFirestore = FirebaseFirestore.getInstance(app).apply {
-        if (BuildConfig.FIREBASE_EMULATORS) useEmulator("10.0.2.2", 8080)
+        if (BuildConfig.FIREBASE_EMULATORS) useEmulator(BuildConfig.FIREBASE_EMULATOR_HOST, 8080)
     }
-
-    @Provides @Singleton
-    fun storage(): FirebaseStorage = FirebaseStorage.getInstance()
 
     @Provides @Singleton
     fun auth(firebaseAuth: FirebaseAuth): AuthRepository = FirebaseAuthRepository(firebaseAuth)
@@ -81,6 +78,10 @@ internal object AppModule {
     fun orderSync(sync: OrderSync): SyncParticipant = sync
 
     @Provides @Singleton
-    fun marketplace(database: AppDatabase, buyer: BuyerRepository, scheduler: SyncScheduler) =
-        MarketplaceRepositories(database, buyer, scheduler::enqueue)
+    fun marketplace(database: AppDatabase, buyer: BuyerRepository, scheduler: SyncScheduler, stock: StockAdjustmentsRemote) =
+        MarketplaceRepositories(database, buyer, scheduler::enqueue,
+            if (BuildConfig.COMMERCIAL_SYNC_ENABLED) { uid, product, operation, quantity ->
+                stock.replenish(uid, product, operation, quantity)
+                scheduler.enqueue(uid)
+            } else null)
 }
