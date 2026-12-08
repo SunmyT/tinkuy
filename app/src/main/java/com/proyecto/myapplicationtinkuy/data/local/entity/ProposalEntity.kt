@@ -26,5 +26,6 @@ data class ProposalEntity(
     @ColumnInfo(name = "created_at") val createdAt: Long,
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
     @ColumnInfo(name = "sync_status") val syncStatus: String,
-    @ColumnInfo(name = "last_sync_error") val lastSyncError: String? = null
+    @ColumnInfo(name = "last_sync_error") val lastSyncError: String? = null,
+    val details: String? = null
 )

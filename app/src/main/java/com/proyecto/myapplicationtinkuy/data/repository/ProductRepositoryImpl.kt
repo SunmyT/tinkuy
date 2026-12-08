@@ -48,12 +48,13 @@ class ProductRepositoryImpl(
         schedule(draft.ownerId)
     }
 
-    override suspend fun deactivate(id: String, ownerId: String) {
+    override suspend fun setActive(id: String, ownerId: String, active: Boolean) {
         val current = requireNotNull(dao.getById(id)) { "El producto no existe." }
         require(ownerId.isNotBlank() && ownerId != UNASSIGNED_OWNER && current.ownerId == ownerId) {
-            "Solo el propietario puede desactivar el producto."
+            "Solo el propietario puede cambiar la visibilidad del producto."
         }
-        require(dao.deactivateOwned(id, ownerId, UUID.randomUUID().toString()) == 1)
+        if (current.isActive == active) return
+        require(dao.setActiveOwned(id, ownerId, active, UUID.randomUUID().toString()) == 1)
         schedule(ownerId)
     }
 

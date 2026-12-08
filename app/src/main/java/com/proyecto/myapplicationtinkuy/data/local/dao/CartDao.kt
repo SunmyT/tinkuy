@@ -33,6 +33,12 @@ interface CartDao {
     @Query("UPDATE carts SET checkout_id = :checkoutId WHERE owner_id = :ownerId")
     suspend fun setCheckoutId(ownerId: String, checkoutId: String)
 
+    @Query("UPDATE carts SET checkout_error = :error WHERE owner_id = :ownerId")
+    suspend fun setCheckoutError(ownerId: String, error: String?)
+
+    @Query("UPDATE cart_items SET checkout_rejection = :reason WHERE owner_id = :ownerId AND id = :lineId")
+    suspend fun recordCheckoutRejection(ownerId: String, lineId: String, reason: String)
+
     @Upsert
     suspend fun upsertItem(item: CartItemEntity)
 

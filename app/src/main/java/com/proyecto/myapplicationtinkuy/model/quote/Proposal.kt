@@ -2,8 +2,11 @@ package com.proyecto.myapplicationtinkuy.model.quote
 
 import java.time.LocalDate
 
+internal const val MAX_PROPOSAL_DETAILS = 1000
+internal const val MAX_PROPOSAL_CENTS = 214_748_364_799L
+
 internal enum class ProposalStatus {
-    PENDING, ACCEPTED, REJECTED, EXPIRED
+    PENDING, ACCEPTED, REJECTED, EXPIRED, REPLACED
 }
 
 internal data class Proposal(
@@ -17,9 +20,17 @@ internal data class Proposal(
     val validUntil: String,      // ISO AAAA-MM-DD
     val status: ProposalStatus,
     val createdAt: Long,
-    val updatedAt: Long
+    val updatedAt: Long,
+    val remoteDecisionAllowed: Boolean = true,
+    val syncStatus: String = "PENDING_CREATE",
+    val details: String? = null,
+    val syncError: String? = null
 ) {
     /** Solo se puede aceptar o rechazar mientras esté pendiente y vigente. */
     fun canBeDecidedOn(today: LocalDate): Boolean =
-        status == ProposalStatus.PENDING && !today.isAfter(LocalDate.parse(validUntil))
+        remoteDecisionAllowed && status == ProposalStatus.PENDING && !today.isAfter(LocalDate.parse(validUntil))
 }
+
+internal fun Proposal.blocksNewProposal(today: LocalDate): Boolean =
+    status == ProposalStatus.ACCEPTED || (status == ProposalStatus.PENDING && syncStatus != "CREATE_REJECTED" &&
+        runCatching { !LocalDate.parse(validUntil).isBefore(today) }.getOrDefault(true))

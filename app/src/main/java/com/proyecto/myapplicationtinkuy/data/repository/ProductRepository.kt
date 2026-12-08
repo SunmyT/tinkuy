@@ -19,8 +19,10 @@ interface ProductRepository {
     /** Edita un producto existente. Conserva su estado activo/inactivo. */
     suspend fun update(id: String, draft: ProductDraft)
 
-    /** Lo oculta del catálogo sin borrarlo: los pedidos antiguos siguen apuntando a él. */
-    suspend fun deactivate(id: String, ownerId: String)
+    /** Cambia la visibilidad sin alterar el stock ni las referencias históricas. */
+    suspend fun setActive(id: String, ownerId: String, active: Boolean)
+
+    suspend fun deactivate(id: String, ownerId: String) = setActive(id, ownerId, false)
 }
 
 internal fun requireCommercialProduct(product: ProductEntity?, buyerId: String): ProductEntity {

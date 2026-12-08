@@ -21,7 +21,8 @@ import com.proyecto.myapplicationtinkuy.data.repository.RoomQuoteRepository
 internal class MarketplaceRepositories(
     private val database: AppDatabase,
     buyerRepository: BuyerRepository = RoomBuyerRepository(database.buyerDao()),
-    private val schedule: (String) -> Unit = {}
+    private val schedule: (String) -> Unit = {},
+    val replenishStock: (suspend (String, String, String, Int) -> Unit)? = null
 ) {
     val products: ProductRepository = ProductRepositoryImpl(database.productDao(), database.categoryDao(), schedule)
     private val roomOrders = RoomOrderRepository(database, schedule = schedule)
@@ -29,7 +30,7 @@ internal class MarketplaceRepositories(
     val cart: CartRepository = RoomCartRepository(database, schedule, roomOrders)
     val quotes: QuoteRepository = RoomQuoteRepository(database.quoteDao(), database.productDao(), schedule)
     val buyer: BuyerRepository = buyerRepository
-    val proposals: ProposalRepository = RoomProposalRepository(database.proposalDao(), onChange = schedule, requests = database.quoteDao())
+    val proposals: ProposalRepository = RoomProposalRepository(database.proposalDao(), onChange = schedule, requests = database.quoteDao(), database = database)
     val orderCreator: OrderCreator = RoomOrderCreator(orders, database.quoteDao())
     suspend fun acceptProposal(uid: String, id: String): String {
         val orderId = database.withTransaction {

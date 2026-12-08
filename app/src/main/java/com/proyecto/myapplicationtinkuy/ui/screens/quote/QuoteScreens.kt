@@ -2,6 +2,12 @@ package com.proyecto.myapplicationtinkuy.ui.screens.quote
 
 import com.proyecto.myapplicationtinkuy.model.catalog.CatalogProduct
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -16,7 +22,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -45,6 +55,7 @@ import com.proyecto.myapplicationtinkuy.ui.components.Thumb
 import com.proyecto.myapplicationtinkuy.ui.theme.Ink
 import com.proyecto.myapplicationtinkuy.ui.theme.Line
 import com.proyecto.myapplicationtinkuy.ui.theme.Muted
+import com.proyecto.myapplicationtinkuy.ui.theme.TinkuyGreen
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
@@ -54,6 +65,7 @@ import java.util.UUID
 internal fun QuoteScreen(
     product: CatalogProduct,
     go: (Screen) -> Unit,
+    back: () -> Unit,
     isSaving: Boolean,
     error: String?,
     onSave: (requestId: String, quantity: Int, note: String) -> Unit
@@ -66,7 +78,7 @@ internal fun QuoteScreen(
     val quantityError = attempted && quantity == null
 
     Column(Modifier.fillMaxSize()) {
-        Header("Solicitar cotización") { go(Screen.Detail) }
+        Header("Solicitar cotización", back = back)
 
         Column(
             modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
@@ -141,24 +153,58 @@ internal fun QuoteScreen(
 }
 
 @Composable
-internal fun QuoteSavedScreen(go: (Screen) -> Unit) = Page(Screen.QuoteDone, go, bottom = false) {
-    Column(
-        modifier = Modifier.fillMaxSize().padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)
-    ) {
-        Text(
-            "Solicitud guardada",
-            color = Ink,
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.SemiBold
-        )
-        Text(
-            "Tu solicitud se guardó en este dispositivo. Puedes consultarla en Mis cotizaciones.",
-            color = Muted,
-            textAlign = TextAlign.Center
-        )
-        BlackButton("Ver mis cotizaciones") { go(Screen.Requests) }
+internal fun QuoteSavedScreen(go: (Screen) -> Unit, back: () -> Unit, quote: ShopQuote?) = Page(Screen.QuoteDone, go, bottom = false) {
+    Column(Modifier.fillMaxSize()) {
+        Header("Cotización", back = back)
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Surface(
+                    modifier = Modifier.widthIn(max = 400.dp).fillMaxWidth(),
+                    shape = RoundedCornerShape(24.dp),
+                    color = Color.White,
+                    border = BorderStroke(1.dp, Line)
+                ) {
+                    Column(
+                        Modifier.padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Box(
+                            Modifier.size(68.dp).background(TinkuyGreen.copy(alpha = 0.12f), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.Check, contentDescription = null,
+                                modifier = Modifier.size(36.dp), tint = TinkuyGreen)
+                        }
+                        Text(
+                            "Solicitud guardada",
+                            color = Ink,
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.Center
+                        )
+                        Text(
+                            quote?.let { quoteStorageLabel(it) } ?: "Guardada en este dispositivo",
+                            color = Muted,
+                            style = MaterialTheme.typography.bodyMedium,
+                            textAlign = TextAlign.Center
+                        )
+                        BlackButton("Ver mis cotizaciones", Modifier.fillMaxWidth()) { go(Screen.Requests) }
+                        OutlinedButton(
+                            onClick = { go(Screen.Home) },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            shape = RoundedCornerShape(16.dp)
+                        ) {
+                            Text("Volver al inicio", textAlign = TextAlign.Center)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -167,7 +213,7 @@ internal fun QuoteRequestsScreen(
     go: (Screen) -> Unit,
     quotes: List<ShopQuote>,
     message: String? = null,
-    onBack: () -> Unit = { go(Screen.History) }
+    onBack: () -> Unit
 ) = Page(Screen.Requests, go) {
     Column(Modifier.fillMaxSize()) {
         Header("Solicitudes de cotización", back = onBack)
@@ -184,6 +230,12 @@ internal fun QuoteRequestsScreen(
             }
         }
     }
+}
+
+private fun quoteStorageLabel(quote: ShopQuote): String = when {
+    quote.syncStatus == "SYNCED" || quote.syncStatus == "REMOTE_HISTORY" -> "Sincronizada"
+    com.proyecto.myapplicationtinkuy.BuildConfig.COMMERCIAL_SYNC_ENABLED -> "Pendiente de sincronización"
+    else -> "Guardada en este dispositivo"
 }
 
 @Composable
@@ -207,7 +259,7 @@ private fun QuoteCard(quote: ShopQuote) {
             if (quote.note.isNotBlank()) {
                 Text(quote.note, style = MaterialTheme.typography.bodyMedium, color = Ink)
             }
-            Text("Guardada localmente · $date", style = MaterialTheme.typography.labelMedium, color = Muted)
+            Text("${quoteStorageLabel(quote)} · $date", style = MaterialTheme.typography.labelMedium, color = Muted)
         }
     }
 }

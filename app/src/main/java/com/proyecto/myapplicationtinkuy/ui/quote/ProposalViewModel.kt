@@ -4,10 +4,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.proyecto.myapplicationtinkuy.Product
 import com.proyecto.myapplicationtinkuy.model.quote.Proposal
+import com.proyecto.myapplicationtinkuy.model.quote.MAX_PROPOSAL_CENTS
 import com.proyecto.myapplicationtinkuy.model.quote.ProposalStatus
 import com.proyecto.myapplicationtinkuy.model.quote.QuoteRequest
 import java.util.UUID
 import com.proyecto.myapplicationtinkuy.data.repository.ProposalNotDecidableException
+import com.proyecto.myapplicationtinkuy.data.repository.ProposalAlreadyRespondedException
 import com.proyecto.myapplicationtinkuy.data.repository.ProposalRepository
 import com.proyecto.myapplicationtinkuy.data.repository.QuoteRepository
 import java.time.LocalDate
@@ -19,6 +21,14 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+
+internal fun proposalPriceCents(price: String): Long? {
+    val input = price.trim()
+    if (!input.matches(Regex("[0-9]+([.,][0-9]{1,2})?"))) return null
+    return runCatching {
+        input.replace(',', '.').toBigDecimal().movePointRight(2).longValueExact()
+    }.getOrNull()?.takeIf { it in 1..MAX_PROPOSAL_CENTS }
+}
 
 internal class ProposalViewModel(
     private val userId: String,
@@ -77,15 +87,14 @@ internal class ProposalViewModel(
         null
     }
 
-    fun send(request: QuoteRequest, price: String, days: String, validUntil: String) = decide {
-        val cents = price.trim().replace(',', '.').toBigDecimalOrNull()?.movePointRight(2)
-            ?.longValueExact() ?: error("Precio inválido")
+    fun send(request: QuoteRequest, price: String, days: String, validUntil: String, details: String) = decide {
+        val cents = proposalPriceCents(price) ?: error("Precio inválido")
         val duration = days.toIntOrNull() ?: error("Plazo inválido")
         val now = System.currentTimeMillis()
         proposals.create(userId, Proposal(
             UUID.randomUUID().toString(), request.id, request.buyerId, request.producerId,
             cents, Math.multiplyExact(cents, request.quantity.toLong()), duration, validUntil.trim(),
-            ProposalStatus.PENDING, now, now
+            ProposalStatus.PENDING, now, now, details = details.trim().takeIf { it.isNotEmpty() }
         ))
         null
     }
@@ -101,6 +110,8 @@ internal class ProposalViewModel(
                 createdOrderId.value = work()
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: ProposalAlreadyRespondedException) {
+                error.value = e.message
             } catch (e: ProposalNotDecidableException) {
                 error.value = e.message
             } catch (e: Exception) {

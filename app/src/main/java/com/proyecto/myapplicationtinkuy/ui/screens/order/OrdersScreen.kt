@@ -77,6 +77,11 @@ internal fun OrdersScreen(
 
         if (visibleOrders.isEmpty()) {
             OrdersEmpty(filter)
+            if (orders.isNotEmpty() && filter != OrderFilter.All) {
+                androidx.compose.material3.TextButton(onClick = { onFilter(OrderFilter.All) }) {
+                    Text("Ver todos los pedidos")
+                }
+            }
         } else {
             Column(
                 Modifier
@@ -187,7 +192,8 @@ private fun OrderCard(order: ShopOrder, onOpen: () -> Unit) {
                     )
                 }
 
-                if (order.syncStatus == com.proyecto.myapplicationtinkuy.sync.SyncStatus.SYNCED) OrderBadge(order.status)
+                if (order.syncStatus in setOf(com.proyecto.myapplicationtinkuy.sync.SyncStatus.SYNCED,
+                        com.proyecto.myapplicationtinkuy.sync.SyncStatus.REMOTE_HISTORY)) OrderBadge(order.status)
                 else Text(if (order.lastSyncError == null) "Pendiente de sincronizar" else "Requiere revisión")
             }
 

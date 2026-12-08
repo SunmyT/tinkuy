@@ -36,7 +36,7 @@ interface ProposalDao {
 
     @Query(
         "SELECT * FROM proposals WHERE (buyer_id = :userId OR producer_id = :userId) " +
-                "AND sync_status != 'SYNCED'"
+                "AND sync_status IN ('PENDING_CREATE', 'PENDING_UPDATE')"
     )
     suspend fun pending(userId: String): List<ProposalEntity>
 }

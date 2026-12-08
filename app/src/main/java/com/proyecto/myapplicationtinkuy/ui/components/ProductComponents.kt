@@ -341,10 +341,7 @@ internal fun Thumb(
     modifier: Modifier
 ) {
     CloudPhoto(product.imagePath, modifier) { placeholder ->
-        Image(
-            painter = painterResource(Product.entries.firstOrNull { it.name == product.imagePath }?.photo
-                ?: com.proyecto.myapplicationtinkuy.R.drawable.product_alpaca),
-            contentDescription = null, modifier = placeholder, contentScale = ContentScale.Crop
-        )
+        val sample = Product.entries.firstOrNull { it.name == product.imagePath }
+        if (sample != null) Thumb(sample, placeholder) else ProductPhotoPlaceholder(placeholder)
     }
 }

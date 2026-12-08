@@ -11,5 +11,6 @@ enum class SyncStatus {
     PENDING_CREATE,
     PENDING_UPDATE,
     PENDING_DELETE,
-    SYNCED
+    SYNCED,
+    REMOTE_HISTORY
 }

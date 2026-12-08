@@ -1,14 +1,20 @@
 package com.proyecto.myapplicationtinkuy.data.repository
 
+import androidx.room.withTransaction
+import com.proyecto.myapplicationtinkuy.data.local.AppDatabase
 import com.proyecto.myapplicationtinkuy.data.local.dao.ProposalDao
 import com.proyecto.myapplicationtinkuy.data.local.dao.QuoteDao
 import com.proyecto.myapplicationtinkuy.data.mapper.toEntity
 import com.proyecto.myapplicationtinkuy.data.mapper.toModel
 import com.proyecto.myapplicationtinkuy.model.quote.Proposal
+import com.proyecto.myapplicationtinkuy.model.quote.MAX_PROPOSAL_CENTS
+import com.proyecto.myapplicationtinkuy.model.quote.MAX_PROPOSAL_DETAILS
 import com.proyecto.myapplicationtinkuy.model.quote.ProposalStatus
 import com.proyecto.myapplicationtinkuy.sync.SyncStatus
 import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import com.proyecto.myapplicationtinkuy.model.quote.blocksNewProposal
 import kotlinx.coroutines.flow.map
 
 internal interface ProposalRepository {
@@ -27,12 +33,15 @@ internal class ProposalNotDecidableException : IllegalStateException(
     "La propuesta ya no está vigente o ya fue respondida."
 )
 
+internal class ProposalAlreadyRespondedException : IllegalStateException("Esta solicitud ya tiene una propuesta vigente o aceptada.")
+
 internal class RoomProposalRepository(
     private val dao: ProposalDao,
     private val today: () -> LocalDate = { LocalDate.now(java.time.ZoneId.of("America/Lima")) },
     private val now: () -> Long = { System.currentTimeMillis() },
     private val onChange: (String) -> Unit = {},
-    private val requests: QuoteDao? = null
+    private val requests: QuoteDao? = null,
+    private val database: AppDatabase
 ) : ProposalRepository {
 
     override fun observeByBuyer(buyerId: String): Flow<List<Proposal>> =
@@ -44,16 +53,23 @@ internal class RoomProposalRepository(
     override suspend fun create(userId: String, proposal: Proposal) {
         require(userId.isNotBlank() && proposal.id.isNotBlank() && proposal.requestId.isNotBlank())
         require(userId == proposal.producerId) { "Solo el productor puede enviar la propuesta." }
-        require(proposal.unitPriceCents > 0 && proposal.totalCents > 0 && proposal.estimatedDays > 0)
+        require(proposal.unitPriceCents in 1..MAX_PROPOSAL_CENTS &&
+            proposal.totalCents in 1..MAX_PROPOSAL_CENTS && proposal.estimatedDays > 0)
+        require(proposal.details == null || proposal.details.length <= MAX_PROPOSAL_DETAILS)
         require(!LocalDate.parse(proposal.validUntil).isBefore(today()))
         require(proposal.status == ProposalStatus.PENDING && proposal.buyerId != userId)
-        if (requests != null) {
-            val request = requireNotNull(requests.find(proposal.buyerId, proposal.requestId))
-            require(request.producerId == userId && request.status in setOf("PENDING", "PROPOSED"))
-            require(Math.multiplyExact(proposal.unitPriceCents, request.quantity.toLong()) == proposal.totalCents)
+        database.withTransaction {
+            if (requests != null) {
+                val request = requireNotNull(requests.find(proposal.buyerId, proposal.requestId))
+                require(request.producerId == userId && request.status in setOf("PENDING", "PROPOSED"))
+                require(Math.multiplyExact(proposal.unitPriceCents, request.quantity.toLong()) == proposal.totalCents)
+            }
+            val sent = dao.observeByProducer(userId).first()
+            if (sent.any { it.requestId == proposal.requestId && it.toModel().blocksNewProposal(today()) }) {
+                throw ProposalAlreadyRespondedException()
+            }
+            check(dao.insert(proposal.toEntity(SyncStatus.PENDING_CREATE)) != -1L)
         }
-
-        check(dao.insert(proposal.toEntity(SyncStatus.PENDING_CREATE)) != -1L)
         onChange(userId)
     }
 

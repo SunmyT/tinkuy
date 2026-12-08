@@ -15,7 +15,7 @@ internal class QuoteViewModel(private val uid: String?, private val quotes: Quot
     private val write = MutableStateFlow(QuoteWriteState())
     val state = write.asStateFlow()
 
-    fun save(id: String, product: CatalogProduct, quantity: Int, details: String, saved: () -> Unit) {
+    fun save(id: String, product: CatalogProduct, quantity: Int, details: String, saved: (String) -> Unit) {
         if (write.value.saving) return
         val buyer = uid ?: run {
             write.value = QuoteWriteState(error = "Inicia sesión para guardar tu solicitud.")
@@ -26,7 +26,7 @@ internal class QuoteViewModel(private val uid: String?, private val quotes: Quot
             try {
                 quotes.save(buyer, id, product.id, quantity, details)
                 write.value = QuoteWriteState()
-                saved()
+                saved(id)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {

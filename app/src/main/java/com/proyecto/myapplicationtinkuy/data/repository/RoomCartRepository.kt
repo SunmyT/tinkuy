@@ -6,11 +6,13 @@ import com.proyecto.myapplicationtinkuy.data.local.AppDatabase
 import com.proyecto.myapplicationtinkuy.data.local.dao.CartWithItems
 import com.proyecto.myapplicationtinkuy.data.local.entity.CartEntity
 import com.proyecto.myapplicationtinkuy.data.local.entity.CartItemEntity
+import com.proyecto.myapplicationtinkuy.data.local.entity.ProductEntity
 import com.proyecto.myapplicationtinkuy.model.cart.CartSnapshot
 import com.proyecto.myapplicationtinkuy.model.cart.Cart
 import com.proyecto.myapplicationtinkuy.model.cart.CartItem
 import com.proyecto.myapplicationtinkuy.model.order.ShopOrder
 import com.proyecto.myapplicationtinkuy.model.order.ShopOrderItem
+import com.proyecto.myapplicationtinkuy.model.order.OrderSourceType
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
@@ -24,29 +26,36 @@ internal class RoomCartRepository(
     private val orders: RoomOrderRepository = RoomOrderRepository(database)
 ) : CartRepository {
     private val dao = database.cartDao()
+    private val orderDao = database.orderDao()
 
     override fun observeByOwner(ownerId: String): Flow<CartSnapshot> = flow {
         require(ownerId.isNotBlank())
         database.withTransaction { getOrProvision(ownerId) }
-        emitAll(dao.observeByOwner(ownerId).filterNotNull().combine(database.productDao().observeAll()) { cart, products ->
-            cart.snapshot(products.associateBy { it.id })
+        emitAll(combine(dao.observeByOwner(ownerId).filterNotNull(), database.productDao().observeAll(),
+            orderDao.observePendingCartSources(ownerId)) { cart, products, pending ->
+            cart.snapshot(products.associateBy { it.id }, pending.toSet())
         })
     }
 
     override suspend fun changeQuantity(ownerId: String, productId: String, delta: Int) {
         require(ownerId.isNotBlank())
         database.withTransaction {
-            if (delta > 0) requireCommercialProduct(database.productDao().getById(productId), ownerId)
             val current = getOrProvision(ownerId)
             val existing = current.items.firstOrNull { it.productId == productId }
             if (existing != null) {
-                val order = database.orderDao().findBySource(ownerId, "CART", existing.id)
-                require(order == null || order.order.syncStatus == "SYNCED") {
+                val order = orderDao.findBySource(ownerId, "CART", existing.id)
+                require(order == null) {
                     "La línea tiene una confirmación pendiente."
                 }
             }
             val previous = existing?.takeUnless { it.syncStatus == "PENDING_DELETE" }?.quantity ?: 0
-            val quantity = (previous.toLong() + delta).coerceIn(0L, MAX_LINE_QUANTITY.toLong()).toInt()
+            val proposed = (previous.toLong() + delta).coerceAtLeast(0)
+            if (delta > 0) {
+                val product = requireCommercialProduct(database.productDao().getById(productId), ownerId)
+                val limit = availableForCart(product, ownerId)
+                require(proposed <= limit) { "Stock disponible: $limit." }
+            }
+            val quantity = proposed.toInt()
             if (quantity == previous) return@withTransaction
 
             val status = when {
@@ -58,6 +67,7 @@ internal class RoomCartRepository(
                 existing?.id ?: UUID.randomUUID().toString(),
                 maxOf(System.currentTimeMillis(), (existing?.updatedAt ?: 0) + 1), status))
             dao.setCheckoutId(ownerId, newCheckoutId())
+            dao.setCheckoutError(ownerId, null)
         }
         onChange(ownerId)
     }
@@ -66,22 +76,22 @@ internal class RoomCartRepository(
         require(ownerId.isNotBlank() && checkoutId.isNotBlank())
         val saved = database.withTransaction {
             val cart = getOrProvision(ownerId)
-            val products = cart.items.filter { it.syncStatus != "PENDING_DELETE" }.associate { item ->
-                item.productId to requireCommercialProduct(database.productDao().getById(item.productId), ownerId)
-            }
-            val current = cart.snapshot(products)
+            val lines = cart.items.filter { it.syncStatus != "PENDING_DELETE" }
+            val products = lines.mapNotNull { database.productDao().getById(it.productId) }.associateBy { it.id }
+            val existing = lines.mapNotNull { line -> orderDao.findBySource(ownerId, "CART", line.id) }
+            val current = cart.snapshot(products, existing.map { it.order.sourceId }.toSet())
             if (current.checkoutId != checkoutId || current.items.isEmpty()) throw CartChangedException()
 
-            val groups = current.items.groupBy { products.getValue(it.productId).ownerId }
-            val supported = groups.filterValues { it.size == 1 }
-            require(supported.isNotEmpty()) {
-                "La confirmación admite una sola línea por productor. El carrito se conserva."
+            if (current.checkoutProducts.isEmpty()) {
+                val pending = existing.firstOrNull { it.order.syncStatus == "PENDING_CREATE" }
+                require(pending != null) { "No hay líneas disponibles para confirmar. Revisa el stock y los grupos del carrito." }
+                return@withTransaction orders.findBySource(ownerId, OrderSourceType.CART, pending.order.sourceId)
+                    ?: error("La solicitud cambió durante la confirmación.")
             }
-            supported.map { (producer, lines) ->
-                val lineId = current.cart?.items?.firstOrNull { it.productId == lines.single().productId }?.id
-                check(!lineId.isNullOrBlank())
-                orders.create(ownerId, producer,
-                    com.proyecto.myapplicationtinkuy.model.order.OrderSourceType.CART, lineId, lines)
+            dao.setCheckoutError(ownerId, null)
+            current.items.filter { it.productId in current.checkoutProducts }.map { item ->
+                val lineId = lines.first { it.productId == item.productId }.id
+                orders.create(ownerId, products.getValue(item.productId).ownerId, OrderSourceType.CART, lineId, listOf(item))
             }.first()
         }
         onChange(ownerId)
@@ -96,23 +106,38 @@ internal class RoomCartRepository(
         return CartWithItems(cart, emptyList())
     }
 
-    private fun CartWithItems.snapshot(products: Map<String, com.proyecto.myapplicationtinkuy.data.local.entity.ProductEntity>): CartSnapshot {
+    private fun CartWithItems.snapshot(products: Map<String, ProductEntity>, pendingSources: Set<String>): CartSnapshot {
         val lines = items.filter { it.syncStatus != "PENDING_DELETE" }.map { row ->
             val price = products[row.productId]?.priceCents ?: 0
             CartItem(row.id, row.ownerId, row.productId, row.quantity, row.updatedAt, price)
         }
         val model = Cart(cart.ownerId, cart.checkoutId, lines)
+        val available = model.items.associate { it.productId to availableForCart(products[it.productId], cart.ownerId) }
+        val rejected = items.filter { it.checkoutRejection != null }
+        val (eligible, blockedGroups) = planCartCheckout(model.items, products, available,
+            pendingSources + rejected.map { it.id })
         return CartSnapshot(model.checkoutId, model.items.map { item ->
             val product = products[item.productId]
             val legacyPhoto = Product.entries.firstOrNull { it.name == product?.imagePath } ?: Product.Alpaca
             ShopOrderItem(legacyPhoto, item.quantity, productName = product?.name ?: item.productId,
                 unitPriceCents = item.unitPriceCents, productId = item.productId)
-        }, model)
+        }, model, available, model.items.filter { it.id in pendingSources }.map { it.productId }.toSet(),
+            rejected.map { it.productId }.toSet(), eligible, blockedGroups, cart.checkoutError)
     }
 
     private fun newCheckoutId(): String = "cart:" + UUID.randomUUID()
 
-    private companion object {
-        const val MAX_LINE_QUANTITY = 999
-    }
+}
+
+internal fun availableForCart(product: ProductEntity?, buyerId: String): Int =
+    if (product == null || !product.isActive || product.ownerId.isBlank() ||
+        product.ownerId == buyerId || product.ownerId == "unassigned") 0 else product.stock.coerceIn(0, 999)
+
+internal fun planCartCheckout(
+    items: List<CartItem>, products: Map<String, ProductEntity>, available: Map<String, Int>, excludedSources: Set<String>
+): Pair<Set<String>, Int> {
+    val groups = items.filter { it.id !in excludedSources && it.quantity in 1..available.getValue(it.productId) }
+        .groupBy { products.getValue(it.productId).ownerId }
+    return groups.values.filter { it.size == 1 }.map { it.single().productId }.toSet() to
+        groups.count { it.value.size > 1 }
 }

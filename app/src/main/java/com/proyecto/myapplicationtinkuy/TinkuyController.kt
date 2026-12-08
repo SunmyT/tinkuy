@@ -31,9 +31,7 @@ internal class TinkuyController(
     catalogCategoryState: MutableState<Category>,
     homeQueryState: MutableState<String>,
     catalogQueryState: MutableState<String>,
-    productState: MutableState<String>,
     orderFilterState: MutableState<OrderFilter>,
-    selectedOrderState: MutableState<String>,
     private val repositories: MarketplaceRepositories,
     private val scope: CoroutineScope,
     private val currentOwner: () -> String?
@@ -44,16 +42,16 @@ internal class TinkuyController(
     var catalogCategory by catalogCategoryState
     var homeQuery by homeQueryState
     var catalogQuery by catalogQueryState
-    var productId by productState
-        private set
     var orderFilter by orderFilterState
-    private var selectedOrderId by selectedOrderState
     private val writes = mutableStateMapOf<MarketplaceWrite, WriteState>()
     private val jobs = mutableMapOf<MarketplaceWrite, Job>()
     private var sessionGeneration = 0
     private var lastSavedOrder by mutableStateOf<Pair<String, ShopOrder>?>(null)
 
-    val screen: Screen get() = Screen.valueOf(history.last())
+    val screen: Screen get() = Screen.valueOf(history.last().substringBefore(':'))
+    val routeId: String get() = history.last().substringAfter(':', "")
+    val productId: String get() = history.asReversed()
+        .firstOrNull { it.startsWith("Detail:") }?.substringAfter(':').orEmpty()
     fun busy(write: MarketplaceWrite): Boolean = writes[write]?.busy == true
     fun error(write: MarketplaceWrite): String? = writes[write]?.error
 
@@ -67,23 +65,26 @@ internal class TinkuyController(
         return local
     }
 
-    fun selectedOrder(orders: List<ShopOrder>): ShopOrder? = orders.firstOrNull { it.id == selectedOrderId }
+    fun selectedOrder(orders: List<ShopOrder>): ShopOrder? = orders.firstOrNull { it.id == routeId }
 
     fun handledProposals(orders: List<ShopOrder>, dismissed: Set<String>): Set<String> =
         dismissed + orders.mapNotNull { order ->
             order.requestId?.takeIf { it.startsWith(PROPOSAL_PREFIX) }?.removePrefix(PROPOSAL_PREFIX)
         }
 
-    fun navigate(destination: Screen) {
-        if (destination == screen) return
+    fun navigate(destination: Screen, id: String = "") {
+        val entry = if (id.isEmpty()) destination.name else "${destination.name}:$id"
+        if (entry == history.last()) return
+        if (screen == Screen.QuoteDone || screen == Screen.OrderDone) back()
         clearErrors()
+        if (destination == Screen.Orders) orderFilter = OrderFilter.All
         val isSessionBoundary = destination == Screen.Welcome ||
             (destination == Screen.Home && history.first() == Screen.Welcome.name)
-        val previousIndex = history.indexOf(destination.name)
+        val previousIndex = history.indexOf(entry)
         history = when {
-            isSessionBoundary -> arrayListOf(destination.name)
+            isSessionBoundary -> arrayListOf(entry)
             previousIndex >= 0 -> ArrayList(history.take(previousIndex + 1))
-            else -> ArrayList(history + destination.name)
+            else -> ArrayList(history + entry)
         }
     }
 
@@ -95,27 +96,30 @@ internal class TinkuyController(
     }
 
     fun resetForModeChange() {
-        history = arrayListOf(Screen.Profile.name)
-        selectedOrderId = ""
+        history = arrayListOf(Screen.Home.name, Screen.Profile.name)
         orderFilter = OrderFilter.All
         clearErrors()
     }
 
     fun openProduct(selected: com.proyecto.myapplicationtinkuy.model.catalog.CatalogProduct) {
-        productId = selected.id
-        navigate(Screen.Detail)
+        navigate(Screen.Detail, selected.id)
     }
 
     fun openOrder(order: ShopOrder) {
-        selectedOrderId = order.id
-        navigate(Screen.Tracking)
+        navigate(Screen.Tracking, order.id)
     }
 
     fun cartOrderSaved(order: ShopOrder) {
         val owner = currentOwner()?.takeIf { it == order.buyerId } ?: return
         lastSavedOrder = owner to order
         orderFilter = OrderFilter.All
-        if (screen == Screen.Cart) navigate(Screen.OrderDone)
+        if (screen == Screen.Cart) complete(Screen.OrderDone)
+    }
+
+    fun complete(destination: Screen, id: String = "") {
+        clearErrors()
+        val entry = if (id.isEmpty()) destination.name else "${destination.name}:$id"
+        history = ArrayList(history.dropLast(1) + entry)
     }
 
     fun setFavorite(productId: String, selected: Boolean) {
@@ -169,7 +173,6 @@ internal class TinkuyController(
         jobs.clear()
         writes.clear()
         lastSavedOrder = null
-        selectedOrderId = ""
         orderFilter = OrderFilter.All
     }
 }
@@ -193,13 +196,11 @@ internal fun rememberTinkuyController(
     val catalogCategory = rememberSaveable { mutableStateOf(Category.All) }
     val homeQuery = rememberSaveable { mutableStateOf("") }
     val catalogQuery = rememberSaveable { mutableStateOf("") }
-    val product = rememberSaveable { mutableStateOf("") }
     val orderFilter = rememberSaveable { mutableStateOf(OrderFilter.All) }
-    val selectedOrder = rememberSaveable { mutableStateOf("") }
     return remember(repositories, scope) {
         TinkuyController(
-            history, homeCategory, catalogCategory, homeQuery, catalogQuery, product,
-            orderFilter, selectedOrder, repositories,
+            history, homeCategory, catalogCategory, homeQuery, catalogQuery,
+            orderFilter, repositories,
             scope, { currentOwner.value }
         )
     }

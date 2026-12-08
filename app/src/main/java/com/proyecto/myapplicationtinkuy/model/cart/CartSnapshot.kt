@@ -5,5 +5,11 @@ import com.proyecto.myapplicationtinkuy.model.order.ShopOrderItem
 internal data class CartSnapshot(
     val checkoutId: String,
     val items: List<ShopOrderItem>,
-    val cart: Cart? = null
+    val cart: Cart? = null,
+    val available: Map<String, Int> = emptyMap(),
+    val pendingProducts: Set<String> = emptySet(),
+    val rejectedProducts: Set<String> = emptySet(),
+    val checkoutProducts: Set<String> = emptySet(),
+    val blockedProducerGroups: Int = 0,
+    val checkoutError: String? = null
 )

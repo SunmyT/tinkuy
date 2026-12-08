@@ -31,12 +31,14 @@ internal fun ProposalsRoute(
     go: (Screen) -> Unit,
     openOrder: (ShopOrder) -> Unit,
     dismissed: Set<String>,
-    producerMode: Boolean
+    producerMode: Boolean,
+    back: () -> Unit,
+    products: List<com.proyecto.myapplicationtinkuy.model.catalog.CatalogProduct>
 ) {
     if (ownerId == null) {
         Page(Screen.Proposals, go) {
             Column {
-                Header("Propuestas recibidas") { go(Screen.History) }
+                Header("Propuestas recibidas", back = back)
                 Text("Inicia sesión para ver tus propuestas.", Modifier.padding(20.dp))
             }
         }
@@ -81,6 +83,6 @@ internal fun ProposalsRoute(
         go, state.copy(proposals = state.proposals.filter { !it.proposal.id.startsWith("sample-") && it.proposal.id !in dismissed &&
             it.product?.name !in dismissed }.takeUnless { producerMode }.orEmpty()), vm::accept, vm::reject,
         data?.first.orEmpty(), data?.second.orEmpty(), vm::send,
-        producerMode, producerData == null, producerData?.isFailure == true, { attempts++ }
+        producerMode, producerData == null, producerData?.isFailure == true, { attempts++ }, back, products.associateBy { it.id }
     )
 }

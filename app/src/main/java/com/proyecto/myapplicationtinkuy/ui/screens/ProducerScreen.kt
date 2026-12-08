@@ -35,7 +35,8 @@ internal fun ProducerScreen(
     product: CatalogProduct,
     go: (Screen) -> Unit,
     openProduct: (CatalogProduct) -> Unit,
-    products: List<CatalogProduct>
+    products: List<CatalogProduct>,
+    back: () -> Unit
 ) {
     Page(Screen.Producer, go) {
         Column(
@@ -45,7 +46,7 @@ internal fun ProducerScreen(
                 .padding(top = 36.dp)
         ) {
             IconButton(
-                onClick = { go(Screen.Detail) },
+                onClick = back,
                 modifier = Modifier.padding(horizontal = 18.dp)
             ) {
                 TinkuyIcon(

@@ -1,7 +1,7 @@
 const { after, before, test } = require("node:test");
 const { readFileSync } = require("node:fs");
 const { assertFails, assertSucceeds, initializeTestEnvironment } = require("@firebase/rules-unit-testing");
-const { doc, getDoc, serverTimestamp, setDoc, updateDoc, Timestamp } = require("firebase/firestore");
+const { doc, getDoc, serverTimestamp, setDoc, updateDoc, writeBatch, Timestamp } = require("firebase/firestore");
 
 const productId = "10000000-0000-4000-8000-000000000001";
 const requestId = "10000000-0000-4000-8000-000000000002";
@@ -12,7 +12,7 @@ let env;
 before(async () => {
     env = await initializeTestEnvironment({
         projectId: "demo-tinkuy-integration",
-        firestore: { rules: readFileSync("firestore.integration-draft.rules", "utf8") },
+        firestore: { rules: readFileSync("firestore.proposals.rules", "utf8") },
     });
     await env.withSecurityRulesDisabled(async (context) => {
         await setDoc(doc(context.firestore(), "categories/textiles"), { name: "Textiles" });
@@ -32,7 +32,7 @@ test("commercial documents enforce owner, participant, path identity and amounts
     const product = {
         id: productId, ownerId: "producer", categoryId: "textiles", name: "Tejido",
         description: "", priceCents: 2550, stock: 3, unit: "unidad", isActive: true,
-        updatedAt: serverTimestamp(),
+        updatedAt: serverTimestamp(), catalogVersion: 1,
     };
     await assertFails(setDoc(doc(buyer, productPath), product));
     await assertSucceeds(setDoc(doc(producer, productPath), product));
@@ -40,7 +40,7 @@ test("commercial documents enforce owner, participant, path identity and amounts
     const requestPath = `quoteRequests/${requestId}`;
     const request = {
         id: requestId, buyerId: "buyer", producerId: "producer", productId, quantity: 2,
-        details: "", status: "PENDING", createdAt: timestamp, updatedAt: timestamp,
+        details: "", status: "PENDING", activeProposalId: null, createdAt: timestamp, updatedAt: timestamp,
     };
     await assertFails(setDoc(doc(buyer, requestPath), { ...request, producerId: "outsider" }));
     await assertSucceeds(setDoc(doc(buyer, requestPath), request));
@@ -53,8 +53,15 @@ test("commercial documents enforce owner, participant, path identity and amounts
         expiresAt: Timestamp.fromDate(new Date("2099-01-02T05:00:00Z")),
         status: "PENDING", createdAt: timestamp, updatedAt: timestamp,
     };
-    await assertFails(setDoc(doc(producer, proposalPath), { ...proposal, totalCents: 1 }));
-    await assertSucceeds(setDoc(doc(producer, proposalPath), proposal));
+    const link = (data) => {
+        const batch = writeBatch(producer);
+        batch.set(doc(producer, proposalPath), data);
+        batch.update(doc(producer, requestPath), { activeProposalId: proposalId, status: "PROPOSED" });
+        return batch.commit();
+    };
+    await assertFails(link({ ...proposal, totalCents: 1 }));
+    await assertFails(setDoc(doc(producer, proposalPath), proposal));
+    await assertSucceeds(link(proposal));
     await assertFails(getDoc(doc(outsider, proposalPath)));
     await assertFails(updateDoc(doc(buyer, proposalPath), { status: "ACCEPTED" }));
     await assertFails(setDoc(doc(buyer, "orders/forged"), { buyerId: "buyer", status: "CONFIRMED" }));

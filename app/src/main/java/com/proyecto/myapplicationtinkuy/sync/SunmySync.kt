@@ -2,6 +2,7 @@ package com.proyecto.myapplicationtinkuy.sync
 
 import androidx.room.withTransaction
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.Source
 import com.google.firebase.Timestamp
@@ -30,11 +31,21 @@ internal class SunmySync @Inject constructor(
 ) : SyncParticipant {
     private val mutex = Mutex()
 
-    override suspend fun synchronize(uid: String) = mutex.withLock {
+    override suspend fun synchronize(uid: String): Unit = mutex.withLock {
         if (auth.currentUser?.uid != uid) return@withLock
-        syncCart(uid)
-        syncQuotes(uid)
-        syncProposals(uid)
+        var permanent: FirebaseFirestoreException? = null
+        val domains = listOf<suspend (String) -> Unit>(::syncCart, ::syncQuotes, ::syncProposals)
+        for (sync in domains) {
+            if (auth.currentUser?.uid != uid) return@withLock
+            try {
+                sync(uid)
+            } catch (e: FirebaseFirestoreException) {
+                if (e.code !in setOf(FirebaseFirestoreException.Code.PERMISSION_DENIED,
+                        FirebaseFirestoreException.Code.INVALID_ARGUMENT)) throw e
+                permanent = e
+            }
+        }
+        permanent?.let { throw it }
     }
 
     private suspend fun syncCart(uid: String) {
@@ -65,7 +76,8 @@ internal class SunmySync @Inject constructor(
             val product = doc.getString("productId") ?: return@mapNotNull null
             val quantity = doc.getLong("quantity")?.takeIf { it in 1..999 } ?: return@mapNotNull null
             if (doc.getString("userId") != uid) return@mapNotNull null
-            CartItemEntity(uid, product, quantity.toInt(), doc.id, doc.getLong("updatedAt") ?: 0, "SYNCED")
+            val updated = remoteMillis(doc.get("updatedAt")) ?: return@mapNotNull null
+            CartItemEntity(uid, product, quantity.toInt(), doc.id, updated, "SYNCED")
         }
         database.withTransaction {
             val cart = dao.findByOwner(uid)
@@ -79,8 +91,11 @@ internal class SunmySync @Inject constructor(
                 }
             }
             for ((product, remoteItems) in incoming.groupBy { it.productId }) {
-                val item = remoteItems.maxWith(compareBy({ it.updatedAt }, { it.id }))
                 val old = local[product]
+                val winner = remoteItems.maxWith(compareBy({ it.updatedAt }, { it.id }))
+                val item = winner.copy(checkoutRejection = old?.checkoutRejection?.takeIf {
+                    old.id == winner.id && old.updatedAt == winner.updatedAt
+                })
                 if (old == null || old.syncStatus == "SYNCED" &&
                     (old.id !in remoteIds || item.updatedAt >= old.updatedAt) && old != item) {
                     dao.upsertItem(item)
@@ -94,7 +109,7 @@ internal class SunmySync @Inject constructor(
                 if (auth.currentUser?.uid != uid) return
                 val winner = copies.maxWith(compareBy({ it.updatedAt }, { it.id }))
                 val current = dao.findByOwner(uid)?.items?.firstOrNull { it.productId == product }
-                if (current != winner) continue
+                if (current?.copy(checkoutRejection = null) != winner) continue
                 for (stale in copies.filter { it.id != winner.id }) {
                     if (auth.currentUser?.uid != uid) return
                     firestore.runTransaction { tx ->
@@ -125,7 +140,8 @@ internal class SunmySync @Inject constructor(
                 document.set(mapOf(
                 "id" to quote.requestId, "buyerId" to uid, "producerId" to quote.producerId,
                 "productId" to quote.productId, "quantity" to quote.quantity, "details" to quote.note,
-                "status" to quote.status, "createdAt" to quote.createdAtMillis, "updatedAt" to quote.updatedAt
+                "status" to quote.status, "createdAt" to quote.createdAtMillis, "updatedAt" to quote.updatedAt,
+                "activeProposalId" to null
                 )).await()
             } else if (existing.getString("buyerId") != uid ||
                 existing.getString("producerId") != quote.producerId ||
@@ -146,15 +162,17 @@ internal class SunmySync @Inject constructor(
                 it in setOf("PENDING", "PROPOSED", "ACCEPTED", "REJECTED", "CANCELED")
             } ?: continue
             if (uid != buyer && uid != producer) continue
+            val created = remoteMillis(doc.get("createdAt")) ?: continue
+            val updated = remoteMillis(doc.get("updatedAt")) ?: continue
             database.withTransaction {
+                if (auth.currentUser?.uid != uid) return@withTransaction
                 val old = dao.find(buyer, doc.id)
-                val updated = doc.getLong("updatedAt") ?: 0
                 if (old != null && (old.syncStatus != "SYNCED" || old.updatedAt > updated)) return@withTransaction
                 val product = database.productDao().getById(productId)
                 dao.upsert(QuoteEntity(
                     buyer, doc.id, productId, old?.title ?: product?.name ?: productId,
                     old?.producer ?: product?.producer.orEmpty(), quantity.toInt(),
-                    doc.getString("details").orEmpty(), doc.getLong("createdAt") ?: updated,
+                    doc.getString("details").orEmpty(), created,
                     producer, status, updated, "SYNCED"
                 ))
             }
@@ -181,28 +199,44 @@ internal class SunmySync @Inject constructor(
                     existing.getString("requestId") != proposal.requestId ||
                     existing.getLong("unitPriceCents") != proposal.unitPriceCents ||
                     existing.getLong("totalCents") != proposal.totalCents ||
-                    existing.getString("validUntil") != proposal.validUntil) continue
-                if (status != proposal.status) {
-                    if (status != "PENDING" || proposal.status != "REJECTED") continue
-                    document.update("status", proposal.status).await()
+                    existing.getLong("estimatedDays") != proposal.estimatedDays.toLong() ||
+                    existing.getString("validUntil") != proposal.validUntil ||
+                    existing.getString("details") != proposal.details) {
+                    if (proposal.syncStatus == "PENDING_CREATE") {
+                        recordProposalCreationFailure(uid, proposal, "El identificador de envío ya corresponde a otra propuesta.")
+                    }
+                    continue
+                }
+                if (status == "PENDING" && proposal.status == "REJECTED") {
+                    try {
+                        document.update("status", proposal.status).await()
+                    } catch (e: FirebaseFirestoreException) {
+                        if (auth.currentUser?.uid != uid) return
+                        if (e.code !in setOf(FirebaseFirestoreException.Code.PERMISSION_DENIED,
+                                FirebaseFirestoreException.Code.INVALID_ARGUMENT)) throw e
+                        // Pull the authoritative decision below when the offer has changed or expired.
+                    }
                 }
             } else {
                 if (proposal.producerId != uid || proposal.status != "PENDING") continue
-                val expiry = LocalDate.parse(proposal.validUntil).plusDays(1)
-                    .atStartOfDay(ZoneId.of("America/Lima")).toInstant()
-                document.set(mapOf(
-                    "id" to proposal.id, "requestId" to proposal.requestId, "buyerId" to proposal.buyerId,
-                    "producerId" to proposal.producerId, "unitPriceCents" to proposal.unitPriceCents,
-                    "totalCents" to proposal.totalCents, "estimatedDays" to proposal.estimatedDays,
-                    "validUntil" to proposal.validUntil, "expiresAt" to Timestamp(Date.from(expiry)),
-                    "status" to proposal.status,
-                    "createdAt" to proposal.createdAt, "updatedAt" to proposal.updatedAt
-                )).await()
+                val error = try {
+                    createProposal(proposal, uid)
+                } catch (e: FirebaseFirestoreException) {
+                    if (auth.currentUser?.uid != uid) return
+                    if (e.code !in setOf(FirebaseFirestoreException.Code.PERMISSION_DENIED,
+                            FirebaseFirestoreException.Code.INVALID_ARGUMENT)) throw e
+                    "Firestore rechazó el envío. Revisa la solicitud antes de volver a enviarlo."
+                }
+                if (error != null) {
+                    recordProposalCreationFailure(uid, proposal, error)
+                    continue
+                }
             }
             database.withTransaction {
                 if (dao.find(proposal.id, uid) == proposal) dao.upsert(proposal.copy(syncStatus = "SYNCED"))
             }
         }
+        val requests = participantDocuments("quoteRequests", uid).associateBy { it.id }
         for (doc in participantDocuments("proposals", uid)) {
             if (auth.currentUser?.uid != uid) return
             val buyer = doc.getString("buyerId") ?: continue
@@ -212,19 +246,90 @@ internal class SunmySync @Inject constructor(
             val total = doc.getLong("totalCents")?.takeIf { it >= price } ?: continue
             val days = doc.getLong("estimatedDays")?.takeIf { it in 1..Int.MAX_VALUE } ?: continue
             val until = doc.getString("validUntil") ?: continue
-            if (runCatching { java.time.LocalDate.parse(until) }.isFailure) continue
+            val expiry = runCatching {
+                LocalDate.parse(until).plusDays(1).atStartOfDay(ZoneId.of("America/Lima")).toInstant()
+            }.getOrNull() ?: continue
             val status = doc.getString("status")?.takeIf {
-                it in setOf("PENDING", "REJECTED", "ACCEPTED", "EXPIRED")
+                it in setOf("PENDING", "REJECTED", "ACCEPTED", "EXPIRED", "REPLACED")
             } ?: continue
             if (uid != buyer && uid != producer) continue
+            val created = remoteMillis(doc.get("createdAt")) ?: continue
+            val updated = remoteMillis(doc.get("updatedAt")) ?: continue
             database.withTransaction {
+                if (auth.currentUser?.uid != uid) return@withTransaction
                 val old = dao.find(doc.id, uid)
-                val updated = doc.getLong("updatedAt") ?: 0
-                if (old != null && (old.syncStatus != "SYNCED" || old.updatedAt > updated)) return@withTransaction
+                if (old != null && (old.syncStatus !in setOf("SYNCED", "REMOTE_HISTORY") || old.updatedAt > updated)) return@withTransaction
+                val expiryVerified = (doc.get("expiresAt") as? Timestamp)?.let {
+                    it.seconds == expiry.epochSecond && it.nanoseconds == 0
+                } ?: false
+                val historical = !expiryVerified ||
+                    (status == "PENDING" && requests[request]?.getString("activeProposalId") != doc.id)
                 dao.upsert(ProposalEntity(doc.id, request, buyer, producer, price, total,
-                    days.toInt(), until, status, doc.getLong("createdAt") ?: updated, updated, "SYNCED"))
+                    days.toInt(), until, status, created, updated, if (historical) "REMOTE_HISTORY" else "SYNCED",
+                    if (historical) "Propuesta histórica o fuera del vínculo activo." else null,
+                    doc.getString("details")))
             }
         }
+    }
+
+    private suspend fun recordProposalCreationFailure(uid: String, proposal: ProposalEntity, message: String) {
+        val dao = database.proposalDao()
+        database.withTransaction {
+            if (auth.currentUser?.uid == uid && dao.find(proposal.id, uid) == proposal) {
+                dao.upsert(proposal.copy(syncStatus = "CREATE_REJECTED", lastSyncError = message))
+            }
+        }
+    }
+
+    private suspend fun createProposal(proposal: ProposalEntity, uid: String): String? {
+        val expiry = LocalDate.parse(proposal.validUntil).plusDays(1)
+            .atStartOfDay(ZoneId.of("America/Lima")).toInstant()
+        val data = mutableMapOf<String, Any>(
+            "id" to proposal.id, "requestId" to proposal.requestId, "buyerId" to proposal.buyerId,
+            "producerId" to proposal.producerId, "unitPriceCents" to proposal.unitPriceCents,
+            "totalCents" to proposal.totalCents, "estimatedDays" to proposal.estimatedDays,
+            "validUntil" to proposal.validUntil, "expiresAt" to Timestamp(Date.from(expiry)),
+            "status" to proposal.status, "createdAt" to proposal.createdAt, "updatedAt" to proposal.updatedAt
+        )
+        proposal.details?.let { data["details"] = it }
+        val request = firestore.collection("quoteRequests").document(proposal.requestId)
+        val offers = firestore.collection("proposals")
+        return firestore.runTransaction<String?> { transaction ->
+            check(auth.currentUser?.uid == uid)
+            val related = transaction.get(request)
+            if (related.getString("producerId") != uid || related.getString("buyerId") != proposal.buyerId) {
+                return@runTransaction "La solicitud ya no está disponible."
+            }
+            if (!related.contains("activeProposalId")) {
+                return@runTransaction "La solicitud antigua requiere revisar sus propuestas antes de responder."
+            }
+            val active = related.getString("activeProposalId")
+            if (active == proposal.id) {
+                val committed = transaction.get(offers.document(active))
+                val matches = committed.getString("requestId") == proposal.requestId &&
+                    committed.getString("producerId") == uid &&
+                    committed.getLong("unitPriceCents") == proposal.unitPriceCents &&
+                    committed.getLong("totalCents") == proposal.totalCents &&
+                    committed.getLong("estimatedDays") == proposal.estimatedDays.toLong() &&
+                    committed.getString("validUntil") == proposal.validUntil &&
+                    committed.getString("details") == proposal.details
+                return@runTransaction if (matches) null else "El identificador de envío ya corresponde a otra propuesta."
+            }
+            if (related.getString("status") !in setOf("PENDING", "PROPOSED")) {
+                return@runTransaction "La solicitud ya está cerrada."
+            }
+            if (active != null) {
+                val previous = transaction.get(offers.document(active))
+                val status = previous.getString("status")
+                // The rules evaluate pending offers against server time.
+                if (status !in setOf("PENDING", "REJECTED", "EXPIRED", "REPLACED")) {
+                    return@runTransaction "Otro envío ya respondió esta solicitud."
+                }
+            }
+            transaction.set(offers.document(proposal.id), data)
+            transaction.update(request, mapOf("activeProposalId" to proposal.id, "status" to "PROPOSED"))
+            null
+        }.await()
     }
 
     private suspend fun participantDocuments(path: String, uid: String): List<DocumentSnapshot> {
