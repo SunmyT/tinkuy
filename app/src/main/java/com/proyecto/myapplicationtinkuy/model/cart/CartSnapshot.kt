@@ -1,6 +1,7 @@
 package com.proyecto.myapplicationtinkuy.model.cart
 
 import com.proyecto.myapplicationtinkuy.model.order.ShopOrderItem
+import com.proyecto.myapplicationtinkuy.model.catalog.CatalogProduct
 
 internal data class CartSnapshot(
     val checkoutId: String,
@@ -11,5 +12,6 @@ internal data class CartSnapshot(
     val rejectedProducts: Set<String> = emptySet(),
     val checkoutProducts: Set<String> = emptySet(),
     val blockedProducerGroups: Int = 0,
-    val checkoutError: String? = null
+    val checkoutError: String? = null,
+    val productDetails: Map<String, CatalogProduct> = emptyMap()
 )

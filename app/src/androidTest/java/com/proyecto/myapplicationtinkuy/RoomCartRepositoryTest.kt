@@ -5,6 +5,8 @@ import com.proyecto.myapplicationtinkuy.data.mapper.toEntity
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.proyecto.myapplicationtinkuy.data.local.AppDatabase
+import com.proyecto.myapplicationtinkuy.data.local.entity.CartEntity
+import com.proyecto.myapplicationtinkuy.data.local.entity.CartItemEntity
 import com.proyecto.myapplicationtinkuy.data.repository.CartChangedException
 import com.proyecto.myapplicationtinkuy.data.repository.RoomCartRepository
 import com.proyecto.myapplicationtinkuy.data.repository.RoomOrderRepository
@@ -138,6 +140,49 @@ class RoomCartRepositoryTest {
             context.deleteDatabase(name)
         }
         Unit
+    }
+
+    @Test
+    fun commercialCartDoesNotSeedOrExposeWireframeProductsAndKeepsCloudPhotoMetadata() = runBlocking {
+        val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        try {
+            val products = ProductRepositoryImpl(database.productDao(), database.categoryDao())
+            products.seedIfEmpty()
+            assertEquals(0, database.productDao().count())
+
+            val buyer = "cart-photo-buyer"
+            val fake = Product.Alpaca.toEntity()
+            database.productDao().upsert(fake)
+            database.cartDao().insertCart(CartEntity(buyer, "cart:legacy"))
+            database.cartDao().upsertItem(CartItemEntity(buyer, fake.id, 1, "legacy-line", 1, "SYNCED"))
+            val fakeCart = RoomCartRepository(database).observeByOwner(buyer).first()
+            assertTrue(fakeCart.items.isEmpty())
+            assertEquals(1, database.cartDao().findByOwner(buyer)?.items?.size)
+
+            val photoUrl = "https://res.cloudinary.com/tinkuy/image/upload/test.png"
+            val real = Product.Coffee.toEntity().copy(
+                id = "product-cloud-photo", ownerId = "producer-real", producer = "Productora Andina",
+                imagePath = photoUrl, stock = 4
+            )
+            database.productDao().upsert(real)
+            val cart = RoomCartRepository(database)
+            cart.changeQuantity(buyer, real.id, 2)
+            val snapshot = cart.observeByOwner(buyer).first()
+            assertEquals(setOf(real.id), snapshot.items.map { it.productId }.toSet())
+            assertEquals(photoUrl, snapshot.productDetails.getValue(real.id).imagePath)
+            assertEquals("Productora Andina", snapshot.productDetails.getValue(real.id).producer)
+            assertEquals(2L * real.priceCents, snapshot.cart?.totalCents)
+
+            cart.changeQuantity(buyer, real.id, -1)
+            assertEquals(1, cart.observeByOwner(buyer).first().items.single().quantity)
+            cart.changeQuantity(buyer, real.id, -1)
+            assertTrue(cart.observeByOwner(buyer).first().items.isEmpty())
+            assertEquals("PENDING_DELETE", database.cartDao().findByOwner(buyer)?.items
+                ?.first { it.productId == real.id }?.syncStatus)
+            assertTrue(database.cartDao().findByOwner(buyer)?.items.orEmpty().any { it.productId == fake.id })
+        } finally {
+            database.close()
+        }
     }
 
     @Test

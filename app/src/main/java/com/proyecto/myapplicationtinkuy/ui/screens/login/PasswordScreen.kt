@@ -30,8 +30,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.proyecto.myapplicationtinkuy.AppIcon
+import com.proyecto.myapplicationtinkuy.TinkuyIcon
 import com.proyecto.myapplicationtinkuy.ui.auth.AuthUiState
 import com.proyecto.myapplicationtinkuy.ui.theme.TinkuyGreen
 import com.proyecto.myapplicationtinkuy.ui.theme.PasswordWeak
@@ -46,6 +49,8 @@ fun PasswordScreen(
 ) {
     var password by remember { mutableStateOf("") }
     var repeat by remember { mutableStateOf("") }
+    var passwordVisible by remember { mutableStateOf(false) }
+    var repeatVisible by remember { mutableStateOf(false) }
     var submitted by remember { mutableStateOf(false) }
 
     val hasMinLength = password.length >= 8
@@ -107,7 +112,15 @@ fun PasswordScreen(
             modifier = Modifier.fillMaxWidth(),
             label = { Text("Contraseña") },
             singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
+            visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+            trailingIcon = {
+                IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                    TinkuyIcon(
+                        if (passwordVisible) AppIcon.EyeOff else AppIcon.Eye,
+                        contentDescription = if (passwordVisible) "Ocultar contraseña" else "Mostrar contraseña"
+                    )
+                }
+            },
             keyboardOptions = KeyboardOptions(
                 keyboardType = KeyboardType.Password
             )
@@ -155,7 +168,19 @@ fun PasswordScreen(
             modifier = Modifier.fillMaxWidth(),
             label = { Text("Repetir contraseña") },
             singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
+            visualTransformation = if (repeatVisible) VisualTransformation.None else PasswordVisualTransformation(),
+            trailingIcon = {
+                IconButton(onClick = { repeatVisible = !repeatVisible }) {
+                    TinkuyIcon(
+                        if (repeatVisible) AppIcon.EyeOff else AppIcon.Eye,
+                        contentDescription = if (repeatVisible) {
+                            "Ocultar confirmación de contraseña"
+                        } else {
+                            "Mostrar confirmación de contraseña"
+                        }
+                    )
+                }
+            },
             keyboardOptions = KeyboardOptions(
                 keyboardType = KeyboardType.Password
             ),

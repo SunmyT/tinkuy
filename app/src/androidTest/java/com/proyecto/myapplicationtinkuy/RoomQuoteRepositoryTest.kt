@@ -7,10 +7,14 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.proyecto.myapplicationtinkuy.data.MarketplaceRepositories
 import com.proyecto.myapplicationtinkuy.data.local.AppDatabase
 import com.proyecto.myapplicationtinkuy.data.local.entity.QuoteEntity
+import com.proyecto.myapplicationtinkuy.data.local.entity.ProposalEntity
+import com.proyecto.myapplicationtinkuy.data.mapper.toEntity
 import com.proyecto.myapplicationtinkuy.model.order.OrderSourceType
 import com.proyecto.myapplicationtinkuy.model.quote.Proposal
 import com.proyecto.myapplicationtinkuy.model.quote.ProposalStatus
 import com.proyecto.myapplicationtinkuy.sync.SyncStatus
+import com.proyecto.myapplicationtinkuy.sync.discardRejectedPurchase
+import com.proyecto.myapplicationtinkuy.sync.restoreUnconfirmedProposalAcceptance
 import kotlinx.coroutines.async
 import com.proyecto.myapplicationtinkuy.data.repository.RoomQuoteRepository
 import java.util.UUID
@@ -63,6 +67,8 @@ class RoomQuoteRepositoryTest {
     fun proposalAcceptanceRollsBackAndConcurrentRetriesReuseThePendingOrder() = runBlocking {
         val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         try {
+            database.productDao().upsert(Product.Alpaca.toEntity().copy(id = "external-product",
+                ownerId = "producer-a", stock = 2, isActive = true))
             database.quoteDao().insert(QuoteEntity(
                 "buyer-a", "request-a", "external-product", "Textil", "Productor", 2, "",
                 1L, producerId = "producer-a"
@@ -70,7 +76,8 @@ class RoomQuoteRepositoryTest {
             val repositories = MarketplaceRepositories(database)
             val proposal = Proposal(
                 UUID.randomUUID().toString(), "request-a", "buyer-a", "producer-a",
-                2550, 5100, 3, "2099-01-01", ProposalStatus.PENDING, 1L, 1L
+                2550, 5100, 3, "2099-01-01", ProposalStatus.PENDING, 1L, 1L,
+                originalUnitPriceCents = 3000
             )
             repositories.proposals.create("producer-a", proposal)
             val sqlite = database.openHelper.writableDatabase
@@ -90,7 +97,88 @@ class RoomQuoteRepositoryTest {
             assertEquals(OrderSourceType.PROPOSAL, order.sourceType)
             assertEquals(SyncStatus.PENDING_CREATE, order.syncStatus)
             assertEquals(5100L, order.totalCents)
+            assertEquals(3000L, order.items.single().originalUnitPriceCents)
             assertEquals("external-product", order.items.single().productId)
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
+    fun quoteQuantityIsBoundedByCurrentCatalogStockAndRejectedProposalCanBeRetried() = runBlocking {
+        val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        try {
+            val product = Product.Alpaca.toEntity().copy(id = "limited-product", ownerId = "producer-a",
+                stock = 2, isActive = true)
+            database.productDao().upsert(product)
+            val repository = RoomQuoteRepository(database.quoteDao(), database.productDao())
+            assertTrue(runCatching {
+                repository.save("buyer-a", "too-many", product.id, 3, "")
+            }.isFailure)
+            assertTrue(database.quoteDao().find("buyer-a", "too-many") == null)
+            repository.save("buyer-a", "fits", product.id, 2, "")
+
+            database.quoteDao().insert(QuoteEntity("buyer-a", "fits-proposal", product.id,
+                product.name, "Productor", 2, "", 1L, producerId = "producer-a"))
+            database.quoteDao().insert(QuoteEntity("buyer-a", "legacy-too-many", product.id,
+                product.name, "Productor", 3, "", 1L, producerId = "producer-a"))
+            val repositories = MarketplaceRepositories(database)
+            val tooMany = Proposal(UUID.randomUUID().toString(), "legacy-too-many", "buyer-a", "producer-a",
+                2400, 7200, 2, "2099-01-01", ProposalStatus.PENDING, 1L, 1L,
+                originalUnitPriceCents = 2550)
+            assertTrue(runCatching { repositories.proposals.create("producer-a", tooMany) }.isFailure)
+            assertTrue(database.proposalDao().find(tooMany.id, "buyer-a") == null)
+            val proposal = Proposal(UUID.randomUUID().toString(), "fits-proposal", "buyer-a", "producer-a",
+                2400, 4800, 2, "2099-01-01", ProposalStatus.PENDING, 1L, 1L,
+                originalUnitPriceCents = 2550)
+            repositories.proposals.create("producer-a", proposal)
+            repositories.acceptProposal("buyer-a", proposal.id)
+            val order = checkNotNull(database.orderDao().findBySource("buyer-a", "PROPOSAL", proposal.id))
+            discardRejectedPurchase(database, order, "Stock insuficiente. Disponible: 1.", stillActive = { true })
+            assertTrue(database.orderDao().findById(order.order.id) == null)
+            val restored = checkNotNull(database.proposalDao().find(proposal.id, "buyer-a"))
+            assertEquals("PENDING", restored.status)
+            assertEquals("SYNCED", restored.syncStatus)
+            assertEquals("Stock insuficiente. Disponible: 1.", restored.lastSyncError)
+            assertEquals(2400L, restored.unitPriceCents)
+            assertEquals(2550L, restored.originalUnitPriceCents)
+            assertEquals(2, database.productDao().getById(product.id)?.stock)
+
+            database.quoteDao().insert(QuoteEntity("buyer-a", "legacy-stuck", product.id,
+                product.name, "Productor", 2, "", 2L, producerId = "producer-a"))
+            val legacyProposal = proposal.copy(id = UUID.randomUUID().toString(), requestId = "legacy-stuck",
+                createdAt = 2L, updatedAt = 2L)
+            repositories.proposals.create("producer-a", legacyProposal)
+            database.proposalDao().upsert(checkNotNull(database.proposalDao()
+                .find(legacyProposal.id, "buyer-a")).copy(syncStatus = "SYNCED"))
+            repositories.acceptProposal("buyer-a", legacyProposal.id)
+            val legacyDraft = checkNotNull(database.orderDao().findBySource("buyer-a", "PROPOSAL", legacyProposal.id))
+            database.orderDao().deleteUnconfirmed(legacyDraft.order.id)
+            assertTrue(restoreUnconfirmedProposalAcceptance(database, "buyer-a",
+                checkNotNull(database.proposalDao().find(legacyProposal.id, "buyer-a")),
+                "No se confirmó la aceptación en Firebase. Puedes volver a intentarlo."))
+            val recovered = checkNotNull(database.proposalDao().find(legacyProposal.id, "buyer-a"))
+            assertEquals("PENDING", recovered.status)
+            assertTrue(recovered.lastSyncError.orEmpty().contains("No se confirmó"))
+            assertTrue(database.orderDao().findBySource("buyer-a", "PROPOSAL", legacyProposal.id) == null)
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
+    fun rejectedOverstockQuoteIsVisibleAndNotRetriedAsPending() = runBlocking {
+        val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        try {
+            val product = Product.Alpaca.toEntity().copy(ownerId = "producer-a", stock = 2)
+            database.productDao().upsert(product)
+            val repository = RoomQuoteRepository(database.quoteDao(), database.productDao())
+            repository.save("buyer-a", "stock-rejected", product.id, 2, "")
+            val saved = checkNotNull(database.quoteDao().find("buyer-a", "stock-rejected"))
+            database.quoteDao().upsert(saved.copy(status = "REJECTED", syncStatus = "CREATE_REJECTED_STOCK"))
+            assertTrue(database.quoteDao().pending("buyer-a").isEmpty())
+            assertEquals("CREATE_REJECTED_STOCK",
+                repository.observeByOwner("buyer-a").first().single().syncStatus)
         } finally {
             database.close()
         }

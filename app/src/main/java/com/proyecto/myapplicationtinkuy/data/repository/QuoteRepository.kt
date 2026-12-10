@@ -55,6 +55,7 @@ internal class RoomQuoteRepository(
             return saved.toModel()
         }
         val catalogProduct = requireCommercialProduct(products.getById(productId), ownerId)
+        require(quantity <= catalogProduct.stock) { "Stock insuficiente. Disponible: ${catalogProduct.stock}." }
         dao.insert(
             QuoteEntity(
                 ownerId = ownerId,

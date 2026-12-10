@@ -71,14 +71,15 @@ service cloud.firestore {
         && commercialProduct(listed) && data.buyerId != data.producerId
         && data.producerId is string && data.producerId.size() > 0 && data.producerId != 'unassigned'
         && data.quantity is int && data.quantity >= 1
-        && data.quantity <= 999 && bounded(data.details, 1000)
+        && data.quantity <= 999 && data.quantity <= listed.stock && bounded(data.details, 1000)
         && epochMillis(data.createdAt) && data.updatedAt == data.createdAt;
     }
     function offer(id, data) {
       let path = quotePath(data.requestId);
       let related = get(path).data;
       let linked = getAfter(path).data;
-      let required = ['id', 'requestId', 'buyerId', 'producerId', 'unitPriceCents', 'totalCents',
+      let listed = getAfter(productPath(related.productId)).data;
+      let required = ['id', 'requestId', 'buyerId', 'producerId', 'unitPriceCents', 'originalUnitPriceCents', 'totalCents',
           'estimatedDays', 'validUntil', 'expiresAt', 'status', 'createdAt', 'updatedAt'];
       return data.keys().hasAll(required) && data.keys().hasOnly(required.concat(['details']))
         && bounded(data.get('details', ''), 1000)
@@ -87,6 +88,9 @@ service cloud.firestore {
         && uuid(id) && data.id == id && owns(data.producerId) && data.status == 'PENDING'
         && related.producerId == data.producerId && related.buyerId == data.buyerId
         && related.status in ['PENDING', 'PROPOSED']
+        && listed.id == related.productId && listed.ownerId == data.producerId
+        && related.quantity <= listed.stock
+        && price(data.originalUnitPriceCents) && data.originalUnitPriceCents == listed.priceCents
         && price(data.unitPriceCents)
         && price(data.totalCents) && data.totalCents == related.quantity * data.unitPriceCents
         && data.estimatedDays is int && data.estimatedDays > 0
@@ -172,24 +176,29 @@ service cloud.firestore {
       let quote = get(quotePath(offer.requestId)).data;
       let closed = getAfter(quotePath(offer.requestId)).data;
       return quote.get('activeProposalId', '') == order.sourceId
+        && quote.status in ['PENDING', 'PROPOSED']
         && offer.buyerId == order.buyerId && offer.producerId == order.producerId
         && offer.status == 'PENDING' && validExpiry(offer) && request.time < offer.expiresAt
         && quote.buyerId == order.buyerId && quote.producerId == order.producerId
         && quote.productId == line.productId && quote.quantity == line.quantity
         && offer.unitPriceCents == line.unitPriceCents && offer.totalCents == order.totalCents
+        && (('originalUnitPriceCents' in offer)
+          ? price(line.originalUnitPriceCents) && line.originalUnitPriceCents == offer.originalUnitPriceCents
+          : !('originalUnitPriceCents' in line))
         && accepted.status == 'ACCEPTED' && accepted.orderId == order.id
         && closed.status == 'ACCEPTED' && closed.orderId == order.id;
     }
     function validOrderLine(order) {
       let line = order.items[0];
       let listed = get(productPath(line.productId)).data;
-      return exact(line, ['productId', 'productName', 'quantity', 'unitPriceCents'])
+      let required = ['productId', 'productName', 'quantity', 'unitPriceCents'];
+      return line.keys().hasAll(required) && line.keys().hasOnly(required.concat(['originalUnitPriceCents']))
         && line.quantity is int && line.quantity >= 1 && line.quantity <= 999
         && price(line.unitPriceCents) && price(order.totalCents)
         && order.totalCents == line.quantity * line.unitPriceCents
         && commercialProduct(listed) && listed.id == line.productId
         && listed.name == line.productName && listed.ownerId == order.producerId
-        && (order.sourceType == 'CART' && cartPurchase(order, line, listed)
+        && (order.sourceType == 'CART' && !('originalUnitPriceCents' in line) && cartPurchase(order, line, listed)
           || order.sourceType == 'PROPOSAL' && proposalPurchase(order, line))
         && inventoryMatchesFrom(order, -1, 1, listed);
     }
@@ -229,10 +238,15 @@ service cloud.firestore {
     function registeredOrder(order) {
       return get(operationPath(order.buyerId, sourceKey(order))).data.orderId == order.id;
     }
-    function decisionOrder(id) {
-      let path = orderPath(id);
-      let order = getAfter(path).data;
-      return !exists(path) && order.sourceType == 'PROPOSAL' && order.status == 'PENDING'
+    function acceptingOrder(id, before) {
+      let order = getAfter(orderPath(id)).data;
+      // createOrder requires both source documents to close for this order.
+      // A previously committed proposal order therefore cannot have an open
+      // source, and no client transition can reopen either source document.
+      return uuid(id) && order.id == id && !('createdDate' in order)
+        && order.sourceType == 'PROPOSAL' && order.status == 'PENDING'
+        && order.createdAt == request.time
+        && order.buyerId == before.buyerId && order.producerId == before.producerId
         && owns(order.buyerId) ? order.sourceId : '';
     }
 
@@ -308,11 +322,13 @@ service cloud.firestore {
     match /quoteRequests/{id} {
       allow read: if participant(resource.data);
       allow create: if signedIn() && quote(id, request.resource.data);
-      allow update: if linkProposal(id, resource.data, request.resource.data)
+      allow update: if (request.resource.data.status == 'PROPOSED'
+          && linkProposal(id, resource.data, request.resource.data))
         || (owns(resource.data.buyerId) && resource.data.status in ['PENDING', 'PROPOSED']
           && request.resource.data.status == 'ACCEPTED'
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'orderId'])
-          && resource.data.get('activeProposalId', '') == decisionOrder(request.resource.data.orderId)
+          && uuid(resource.data.get('activeProposalId', ''))
+          && resource.data.activeProposalId == acceptingOrder(request.resource.data.orderId, resource.data)
           && getAfter(offerPath(resource.data.activeProposalId)).data.requestId == id);
     }
     match /proposals/{id} {
@@ -322,8 +338,7 @@ service cloud.firestore {
         && validExpiry(resource.data) && request.time < resource.data.expiresAt
         && ((request.resource.data.status == 'ACCEPTED'
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'orderId'])
-          && get(quotePath(resource.data.requestId)).data.get('activeProposalId', '') == id
-          && decisionOrder(request.resource.data.orderId) == id)
+          && acceptingOrder(request.resource.data.orderId, resource.data) == id)
         || (request.resource.data.status == 'REJECTED'
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])));
     }

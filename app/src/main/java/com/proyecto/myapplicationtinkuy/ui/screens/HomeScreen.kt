@@ -24,9 +24,9 @@ import com.proyecto.myapplicationtinkuy.ui.components.Grid
 import com.proyecto.myapplicationtinkuy.ui.components.Search
 import com.proyecto.myapplicationtinkuy.ui.components.Page
 import com.proyecto.myapplicationtinkuy.ui.theme.Ink
-import com.proyecto.myapplicationtinkuy.ui.theme.Muted
 import com.proyecto.myapplicationtinkuy.ui.theme.TinkuyGreen
 import com.proyecto.myapplicationtinkuy.ui.components.CatalogStateHost
+import com.proyecto.myapplicationtinkuy.ui.components.HomeGreeting
 import com.proyecto.myapplicationtinkuy.ui.products.ProductUiState
 @Composable
 internal fun HomeScreen(
@@ -40,11 +40,6 @@ internal fun HomeScreen(
     onRetry: () -> Unit,
     profileName: String
 ) = Page(Screen.Home, go) {
-    val greeting = when (java.time.LocalTime.now().hour) {
-        in 5..11 -> "Buenos días"
-        in 12..18 -> "Buenas tardes"
-        else -> "Buenas noches"
-    }
     val focus = LocalFocusManager.current
 
     Column(
@@ -61,20 +56,7 @@ internal fun HomeScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    if (profileName.isBlank()) greeting else "$greeting,",
-                    color = Muted,
-                    fontSize = 15.sp
-                )
-
-                if (profileName.isNotBlank()) Text(
-                    "$profileName.",
-                    color = Ink,
-                    fontSize = 30.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
+            HomeGreeting(profileName, Modifier.weight(1f).padding(end = 8.dp))
 
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)

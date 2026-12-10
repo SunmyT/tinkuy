@@ -51,7 +51,8 @@ internal data class ShopOrderItem(
     val unitPrice: Int = product.unitPrice,
     val productName: String = product.title,
     val unitPriceCents: Long = unitPrice.toLong() * 100,
-    val productId: String = product.name
+    val productId: String = product.name,
+    val originalUnitPriceCents: Long? = null
 ) : Serializable {
     val subtotal: Int get() = quantity * unitPrice
     val subtotalCents: Long get() = Math.multiplyExact(quantity.toLong(), unitPriceCents)

@@ -24,7 +24,8 @@ internal data class Proposal(
     val remoteDecisionAllowed: Boolean = true,
     val syncStatus: String = "PENDING_CREATE",
     val details: String? = null,
-    val syncError: String? = null
+    val syncError: String? = null,
+    val originalUnitPriceCents: Long? = null
 ) {
     /** Solo se puede aceptar o rechazar mientras esté pendiente y vigente. */
     fun canBeDecidedOn(today: LocalDate): Boolean =

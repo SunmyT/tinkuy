@@ -43,6 +43,11 @@ internal class CommercialOrdersRemote @Inject constructor(private val firestore:
             val offerRef = if (order.sourceType == "PROPOSAL") firestore.collection("proposals").document(order.sourceId) else null
             val requestRef = if (offerRef != null) {
                 val offer = tx.get(offerRef)
+                if (offer.get("unitPriceCents") != line.unitPriceCents ||
+                    offer.get("originalUnitPriceCents") != line.originalUnitPriceCents ||
+                    offer.get("totalCents") != total) {
+                    return@runTransaction PurchaseOutcome.Rejected("Los importes ya no coinciden con la propuesta.")
+                }
                 val requestId = offer.getString("requestId")
                     ?: return@runTransaction PurchaseOutcome.Rejected("La propuesta ya no tiene una solicitud válida.")
                 firestore.collection("quoteRequests").document(requestId)
@@ -60,11 +65,13 @@ internal class CommercialOrdersRemote @Inject constructor(private val firestore:
                     return@runTransaction PurchaseOutcome.Rejected("La línea del carrito cambió antes de confirmar.")
                 }
             }
+            val item = mutableMapOf<String, Any>("productId" to line.productId, "productName" to line.productName,
+                "quantity" to line.quantity, "unitPriceCents" to line.unitPriceCents)
+            if (offerRef != null) line.originalUnitPriceCents?.let { item["originalUnitPriceCents"] = it }
             tx.set(orderRef, mapOf(
                 "id" to order.id, "buyerId" to uid, "producerId" to order.producerId,
                 "sourceType" to order.sourceType, "sourceId" to order.sourceId,
-                "items" to listOf(mapOf("productId" to line.productId, "productName" to line.productName,
-                    "quantity" to line.quantity, "unitPriceCents" to line.unitPriceCents)),
+                "items" to listOf(item),
                 "totalCents" to total, "status" to "PENDING", "lastEventId" to event.id,
                 "createdAt" to FieldValue.serverTimestamp(), "updatedAt" to FieldValue.serverTimestamp()
             ))

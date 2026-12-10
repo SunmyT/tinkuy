@@ -40,7 +40,8 @@ data class OrderItemEntity(
     @ColumnInfo(name = "product_id") val productId: String,
     val quantity: Int,
     @ColumnInfo(name = "product_name") val productName: String,
-    @ColumnInfo(name = "unit_price_cents") val unitPriceCents: Long
+    @ColumnInfo(name = "unit_price_cents") val unitPriceCents: Long,
+    @ColumnInfo(name = "original_unit_price_cents") val originalUnitPriceCents: Long? = null
 )
 
 /** Historial de estados: quién cambió el pedido, cuándo y de qué estado a cuál. */

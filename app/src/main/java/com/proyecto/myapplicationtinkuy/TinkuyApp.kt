@@ -57,6 +57,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import com.proyecto.myapplicationtinkuy.ui.quote.ProposalsRoute
 import com.proyecto.myapplicationtinkuy.ui.cart.CartViewModel
+import com.proyecto.myapplicationtinkuy.ui.cart.CartScreen
+import com.proyecto.myapplicationtinkuy.ui.cart.EmptyCartScreen
 import com.proyecto.myapplicationtinkuy.ui.quote.QuoteViewModel
 
 internal val Accent = Color(0xFF17594D)
@@ -229,7 +231,7 @@ private fun SessionScreens(
         )
         Screen.Home -> HomeScreen(
             go, controller.homeCategory, { controller.homeCategory = it }, controller.homeQuery, { controller.homeQuery = it },
-            openProduct, catalogState, productVm::retry, buyer.name
+            openProduct, catalogState, productVm::retry, profile.value?.name.orEmpty()
         )
         Screen.Catalog -> CatalogScreen(
             go, controller.catalogCategory, { controller.catalogCategory = it }, controller.catalogQuery, { controller.catalogQuery = it },
@@ -273,9 +275,9 @@ private fun SessionScreens(
                         Text(cart.error ?: "Inicia sesión para ver tu carrito.", Modifier.padding(20.dp))
                     }
                 }
-                snapshot.items.isEmpty() -> EmptyCart(go, back)
+                snapshot.items.isEmpty() -> EmptyCartScreen(go, back)
                 else -> {
-                    Cart(
+                    CartScreen(
                         go, snapshot, { item, delta -> cartVm.change(item, delta) }, savingCart,
                         cart.error, back,
                         onConfirm = {
@@ -324,7 +326,7 @@ private fun SessionScreens(
                     ownerId?.takeIf {
                         BuildConfig.COMMERCIAL_SYNC_ENABLED &&
                             it == (if (producerMode) selectedOrder.producerId else selectedOrder.buyerId)
-                    }, transitionError.value) { next ->
+                    }, transitionError.value, producerView = producerMode, products = catalogProducts) { next ->
                     if (ownerId != null) scope.launch {
                         transitionError.value = null
                         try {
@@ -382,7 +384,9 @@ private fun SessionScreens(
             val owned by ownedFlow.collectAsStateWithLifecycle(initialValue = emptyList())
             com.proyecto.myapplicationtinkuy.ui.quote.NotificationRecordRoute(
                 screen, controller.routeId, ownerId, producerMode, repositories,
-                (catalogProducts + owned).associate { it.id to it.name }, go, back
+                (catalogProducts + owned).associateBy { it.id }, orders,
+                { order -> controller.complete(Screen.Tracking, order.id) },
+                dismissed.value.orEmpty(), quotes.value.orEmpty(), go, back
             )
         }
         Screen.Settings -> Settings(go, back)
@@ -400,13 +404,15 @@ private fun SessionScreens(
             openProduct, favorites.message
         )
         Screen.About -> About(go, back)
-        Screen.Requests -> QuoteRequestsScreen(go, quotes.value.orEmpty(), quotes.message, back)
+        Screen.Requests -> QuoteRequestsScreen(go, quotes.value.orEmpty(), quotes.message, back) { id ->
+            controller.navigate(Screen.NotificationRequest, id)
+        }
         Screen.Proposals, Screen.ProducerQuotes -> {
             val ownedFlow = remember(productVm, ownerId) { ownerId?.let(productVm::productsOwnedBy) }
             val owned = ownedFlow?.collectAsStateWithLifecycle(initialValue = emptyList())?.value.orEmpty()
             ProposalsRoute(
                 ownerId, repositories, orders, go, controller::openOrder, dismissed.value.orEmpty(),
-                producerMode, back, catalogProducts + owned
+                producerMode, back, catalogProducts + owned, controller::navigate
             )
         }
     }

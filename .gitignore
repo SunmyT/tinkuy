@@ -1,22 +1,18 @@
+# Gradle, Android Studio y salidas de compilación
 *.iml
 .gradle/
+**/build/
+.kotlin/
+.idea/
 local.properties
-/.idea/
-/build/
-/app/build/
-/captures
-.externalNativeBuild
-.cxx
-.DS_Store
-google-services.json
-/.kotlin/
-*.apk
-firebase-debug.log*
-firestore-debug.log*
-ui-debug.log*
-/firebase-export-*/
+**/local.properties
+captures/
+.externalNativeBuild/
+.cxx/
 
-# Configuración local, credenciales y datos generados
+# Configuración privada y credenciales
+google-services.json
+**/google-services.json
 .env
 .env.*
 !.env.example
@@ -31,12 +27,15 @@ service_account*.json
 *.pfx
 *.pem
 *.key
+/.firebaserc
+/.firebase/
 
-# Respaldos, artefactos y archivos personales
+# Respaldos, bases locales y exportaciones
 /firebase-demo-backup/
 /firebase-backups/
 /Tinkuy-Emulator-Backups/
 /room-backups/
+/firebase-export-*/
 **/auth_export/
 **/firestore_export/
 **/firebase-export-metadata.json
@@ -48,11 +47,17 @@ service_account*.json
 *.sqlite3
 *.sqlite-wal
 *.sqlite-shm
+
+# Artefactos, logs y cachés locales
+*.apk
 *.aab
 *.log
 *.tmp
 *.bak
-*.docx
+firebase-debug.log*
+firestore-debug.log*
+ui-debug.log*
 node_modules/
-/.firebase/
-/.firebaserc
+/Microsoft/
+.DS_Store
+*.docx

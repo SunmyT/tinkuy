@@ -15,6 +15,8 @@ class ProposalPresentationTest {
     fun acceptsPricesInSolesWithoutRounding() {
         assertEquals(2550L, proposalPriceCents("25,50"))
         assertEquals(2550L, proposalPriceCents("25.50"))
+        assertEquals(5000L, proposalPriceCents("50.00"))
+        assertEquals(4550L, proposalPriceCents("45.50"))
         assertNull(proposalPriceCents("1.001"))
         assertNull(proposalPriceCents("0"))
         assertNull(proposalPriceCents("1E9"))

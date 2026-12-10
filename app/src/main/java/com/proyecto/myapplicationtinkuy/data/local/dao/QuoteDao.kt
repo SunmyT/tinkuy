@@ -19,7 +19,7 @@ interface QuoteDao {
     @Query("SELECT * FROM quotes WHERE owner_id = :uid OR producer_id = :uid ORDER BY created_at_millis DESC")
     fun observeByParticipant(uid: String): Flow<List<QuoteEntity>>
 
-    @Query("SELECT * FROM quotes WHERE owner_id = :uid AND producer_id != '' AND sync_status != 'SYNCED'")
+    @Query("SELECT * FROM quotes WHERE owner_id = :uid AND producer_id != '' AND status = 'PENDING' AND sync_status != 'SYNCED'")
     suspend fun pending(uid: String): List<QuoteEntity>
 
     @Upsert

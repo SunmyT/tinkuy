@@ -20,7 +20,8 @@ internal fun ProposalEntity.toModel() = Proposal(
     remoteDecisionAllowed = syncStatus != SyncStatus.REMOTE_HISTORY.name,
     syncStatus = syncStatus,
     details = details,
-    syncError = lastSyncError
+    syncError = lastSyncError,
+    originalUnitPriceCents = originalUnitPriceCents
 )
 
 internal fun Proposal.toEntity(
@@ -40,5 +41,6 @@ internal fun Proposal.toEntity(
     updatedAt = updatedAt,
     syncStatus = syncStatus.name,
     lastSyncError = lastSyncError,
-    details = details
+    details = details,
+    originalUnitPriceCents = originalUnitPriceCents
 )
