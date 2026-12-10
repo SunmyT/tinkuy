@@ -20,6 +20,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.proyecto.myapplicationtinkuy.Screen
 import com.proyecto.myapplicationtinkuy.data.MarketplaceRepositories
 import com.proyecto.myapplicationtinkuy.model.order.ShopOrder
+import com.proyecto.myapplicationtinkuy.sync.SyncStatus
 import com.proyecto.myapplicationtinkuy.ui.components.Header
 import com.proyecto.myapplicationtinkuy.ui.components.Page
 
@@ -33,7 +34,8 @@ internal fun ProposalsRoute(
     dismissed: Set<String>,
     producerMode: Boolean,
     back: () -> Unit,
-    products: List<com.proyecto.myapplicationtinkuy.model.catalog.CatalogProduct>
+    products: List<com.proyecto.myapplicationtinkuy.model.catalog.CatalogProduct>,
+    openRecord: (Screen, String) -> Unit
 ) {
     if (ownerId == null) {
         Page(Screen.Proposals, go) {
@@ -45,29 +47,9 @@ internal fun ProposalsRoute(
         return
     }
 
-    val factory = remember(ownerId, repositories) {
-        viewModelFactory {
-            initializer {
-                ProposalViewModel(
-                    userId = ownerId,
-                    proposals = repositories.proposals,
-                    quotes = repositories.quotes,
-                    acceptAndOrder = repositories::acceptProposal
-                )
-            }
-        }
-    }
-    val vm: ProposalViewModel = viewModel(key = "proposals-$ownerId-$producerMode", factory = factory)
+    val vm = proposalViewModel(ownerId, producerMode, repositories)
     val state by vm.state.collectAsStateWithLifecycle()
-
-    // Cuando el pedido nuevo aparece en Room, abrimos su seguimiento.
-    LaunchedEffect(state.createdOrderId, orders) {
-        val id = state.createdOrderId ?: return@LaunchedEffect
-        orders.firstOrNull { it.id.toString() == id }?.let {
-            vm.consumeCreatedOrder()
-            openOrder(it)
-        }
-    }
+    OpenCreatedProposalOrder(state.createdOrderId, orders, vm, openOrder)
 
     var attempts by remember { mutableIntStateOf(0) }
     val producerData = if (producerMode) {
@@ -83,6 +65,41 @@ internal fun ProposalsRoute(
         go, state.copy(proposals = state.proposals.filter { !it.proposal.id.startsWith("sample-") && it.proposal.id !in dismissed &&
             it.product?.name !in dismissed }.takeUnless { producerMode }.orEmpty()), vm::accept, vm::reject,
         data?.first.orEmpty(), data?.second.orEmpty(), vm::send,
-        producerMode, producerData == null, producerData?.isFailure == true, { attempts++ }, back, products.associateBy { it.id }
+        producerMode, producerData == null, producerData?.isFailure == true, { attempts++ }, back,
+        products.associateBy { it.id }, openRecord
     )
+}
+
+@Composable
+internal fun proposalViewModel(
+    ownerId: String,
+    producerMode: Boolean,
+    repositories: MarketplaceRepositories
+): ProposalViewModel {
+    val factory = remember(ownerId, repositories) {
+        viewModelFactory {
+            initializer {
+                ProposalViewModel(ownerId, repositories.proposals, repositories.quotes, repositories::acceptProposal)
+            }
+        }
+    }
+    return viewModel(key = "proposals-$ownerId-$producerMode", factory = factory)
+}
+
+@Composable
+internal fun OpenCreatedProposalOrder(
+    orderId: String?,
+    orders: List<ShopOrder>,
+    vm: ProposalViewModel,
+    openOrder: (ShopOrder) -> Unit
+) {
+    val state by vm.state.collectAsStateWithLifecycle()
+    LaunchedEffect(orderId, orders, state.error) {
+        if (orderId == null) return@LaunchedEffect
+        val order = orders.firstOrNull { it.id == orderId }
+        if (order?.syncStatus == SyncStatus.SYNCED) {
+            vm.consumeCreatedOrder()
+            openOrder(order)
+        }
+    }
 }

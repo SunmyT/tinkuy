@@ -7,6 +7,7 @@ import com.proyecto.myapplicationtinkuy.data.local.dao.CartWithItems
 import com.proyecto.myapplicationtinkuy.data.local.entity.CartEntity
 import com.proyecto.myapplicationtinkuy.data.local.entity.CartItemEntity
 import com.proyecto.myapplicationtinkuy.data.local.entity.ProductEntity
+import com.proyecto.myapplicationtinkuy.model.catalog.CatalogProduct
 import com.proyecto.myapplicationtinkuy.model.cart.CartSnapshot
 import com.proyecto.myapplicationtinkuy.model.cart.Cart
 import com.proyecto.myapplicationtinkuy.model.cart.CartItem
@@ -107,7 +108,13 @@ internal class RoomCartRepository(
     }
 
     private fun CartWithItems.snapshot(products: Map<String, ProductEntity>, pendingSources: Set<String>): CartSnapshot {
-        val lines = items.filter { it.syncStatus != "PENDING_DELETE" }.map { row ->
+        val visibleItems = items.filter { row ->
+            row.syncStatus != "PENDING_DELETE" && !(com.proyecto.myapplicationtinkuy.BuildConfig.COMMERCIAL_SYNC_ENABLED &&
+                products[row.productId]?.let { product ->
+                    product.ownerId == "unassigned" && Product.entries.any { it.name == product.id }
+                } == true)
+        }
+        val lines = visibleItems.map { row ->
             val price = products[row.productId]?.priceCents ?: 0
             CartItem(row.id, row.ownerId, row.productId, row.quantity, row.updatedAt, price)
         }
@@ -118,16 +125,27 @@ internal class RoomCartRepository(
             pendingSources + rejected.map { it.id })
         return CartSnapshot(model.checkoutId, model.items.map { item ->
             val product = products[item.productId]
-            val legacyPhoto = Product.entries.firstOrNull { it.name == product?.imagePath } ?: Product.Alpaca
+            val legacyPhoto = Product.entries.firstOrNull { it.name == product?.imagePath } ?: Product.entries.first()
             ShopOrderItem(legacyPhoto, item.quantity, productName = product?.name ?: item.productId,
                 unitPriceCents = item.unitPriceCents, productId = item.productId)
         }, model, available, model.items.filter { it.id in pendingSources }.map { it.productId }.toSet(),
-            rejected.map { it.productId }.toSet(), eligible, blockedGroups, cart.checkoutError)
+            rejected.map { it.productId }.toSet(), eligible, blockedGroups, cart.checkoutError,
+            products.filterValues { product ->
+                !(com.proyecto.myapplicationtinkuy.BuildConfig.COMMERCIAL_SYNC_ENABLED &&
+                    product.ownerId == "unassigned" && Product.entries.any { it.name == product.id })
+            }.mapValues { (_, product) -> product.toCartCatalogProduct() })
     }
 
     private fun newCheckoutId(): String = "cart:" + UUID.randomUUID()
 
 }
+
+private fun ProductEntity.toCartCatalogProduct() = CatalogProduct(
+    id = id, ownerId = ownerId, categoryId = categoryId, name = name, description = description,
+    priceCents = priceCents, stock = stock, unit = unit, imagePath = imagePath,
+    isActive = isActive, producer = producer, region = region, syncStatus = syncStatus,
+    lastSyncError = lastSyncError
+)
 
 internal fun availableForCart(product: ProductEntity?, buyerId: String): Int =
     if (product == null || !product.isActive || product.ownerId.isBlank() ||

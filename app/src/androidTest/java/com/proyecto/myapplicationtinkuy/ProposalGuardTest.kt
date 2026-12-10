@@ -33,7 +33,7 @@ class ProposalGuardTest {
                 "buyer", "request", "product", "Chompa", "Productor", 3, "", 1L, producerId = "seller"
             ))
             val draft = Proposal("one", "request", "buyer", "seller", 4500, 13500, 3,
-                today.toString(), ProposalStatus.PENDING, 1L, 1L)
+                today.toString(), ProposalStatus.PENDING, 1L, 1L, originalUnitPriceCents = 5000)
             val attempts = listOf(draft, draft.copy(id = "two")).map { proposal ->
                 async { runCatching { repository.create("seller", proposal) } }
             }.awaitAll()

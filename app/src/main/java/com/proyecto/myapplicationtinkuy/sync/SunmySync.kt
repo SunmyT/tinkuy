@@ -1,5 +1,7 @@
 package com.proyecto.myapplicationtinkuy.sync
 
+import com.proyecto.myapplicationtinkuy.model.quote.MAX_PROPOSAL_CENTS
+
 import androidx.room.withTransaction
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -7,6 +9,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.Source
 import com.google.firebase.Timestamp
 import com.proyecto.myapplicationtinkuy.BuildConfig
+import com.proyecto.myapplicationtinkuy.Product
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Date
@@ -53,6 +56,8 @@ internal class SunmySync @Inject constructor(
         val remote = firestore.collection("users").document(uid).collection("cartItems")
         for (item in dao.findByOwner(uid)?.items.orEmpty()) {
             if (auth.currentUser?.uid != uid) return
+            if (BuildConfig.COMMERCIAL_SYNC_ENABLED && item.syncStatus != "PENDING_DELETE" &&
+                Product.entries.any { it.name == item.productId }) continue
             when (item.syncStatus) {
                 "SYNCED" -> continue
                 "PENDING_DELETE" -> remote.document(item.id).delete().await()
@@ -74,6 +79,8 @@ internal class SunmySync @Inject constructor(
         val remoteIds = documents.mapTo(mutableSetOf()) { it.id }
         val incoming = documents.mapNotNull { doc ->
             val product = doc.getString("productId") ?: return@mapNotNull null
+            // Los IDs del catálogo de wireframes nunca representan productos comerciales reales.
+            if (BuildConfig.COMMERCIAL_SYNC_ENABLED && Product.entries.any { it.name == product }) return@mapNotNull null
             val quantity = doc.getLong("quantity")?.takeIf { it in 1..999 } ?: return@mapNotNull null
             if (doc.getString("userId") != uid) return@mapNotNull null
             val updated = remoteMillis(doc.get("updatedAt")) ?: return@mapNotNull null
@@ -137,12 +144,24 @@ internal class SunmySync @Inject constructor(
             val document = remote.document(quote.requestId)
             val existing = known[quote.requestId]
             if (existing == null) {
-                document.set(mapOf(
-                "id" to quote.requestId, "buyerId" to uid, "producerId" to quote.producerId,
-                "productId" to quote.productId, "quantity" to quote.quantity, "details" to quote.note,
-                "status" to quote.status, "createdAt" to quote.createdAtMillis, "updatedAt" to quote.updatedAt,
-                "activeProposalId" to null
-                )).await()
+                try {
+                    document.set(mapOf(
+                    "id" to quote.requestId, "buyerId" to uid, "producerId" to quote.producerId,
+                    "productId" to quote.productId, "quantity" to quote.quantity, "details" to quote.note,
+                    "status" to quote.status, "createdAt" to quote.createdAtMillis, "updatedAt" to quote.updatedAt,
+                    "activeProposalId" to null
+                    )).await()
+                } catch (e: FirebaseFirestoreException) {
+                    if (e.code !in setOf(FirebaseFirestoreException.Code.PERMISSION_DENIED,
+                            FirebaseFirestoreException.Code.INVALID_ARGUMENT)) throw e
+                    if (auth.currentUser?.uid != uid) return
+                    val available = runCatching {
+                        firestore.collection("products").document(quote.productId).get(Source.SERVER).await()
+                            .getLong("stock")
+                    }.getOrNull()
+                    rejectUnpublishedQuote(uid, quote, available != null && available < quote.quantity)
+                    continue
+                }
             } else if (existing.getString("buyerId") != uid ||
                 existing.getString("producerId") != quote.producerId ||
                 existing.getString("productId") != quote.productId ||
@@ -179,6 +198,15 @@ internal class SunmySync @Inject constructor(
         }
     }
 
+    private suspend fun rejectUnpublishedQuote(uid: String, quote: QuoteEntity, insufficientStock: Boolean) {
+        database.withTransaction {
+            if (auth.currentUser?.uid == uid && database.quoteDao().find(uid, quote.requestId) == quote) {
+                database.quoteDao().upsert(quote.copy(status = "REJECTED",
+                    syncStatus = if (insufficientStock) "CREATE_REJECTED_STOCK" else "CREATE_REJECTED"))
+            }
+        }
+    }
+
     private suspend fun syncProposals(uid: String) {
         val dao = database.proposalDao()
         val remote = firestore.collection("proposals")
@@ -186,7 +214,11 @@ internal class SunmySync @Inject constructor(
         for (proposal in dao.pending(uid)) {
             if (auth.currentUser?.uid != uid) return
             // Acceptance stays local until the server can validate and create the order.
-            if (proposal.status == "ACCEPTED" || proposal.id.startsWith("sample-")) continue
+            if (proposal.status == "ACCEPTED") {
+                recoverUnconfirmedAcceptance(uid, proposal, known[proposal.id])
+                continue
+            }
+            if (proposal.id.startsWith("sample-")) continue
             if (proposal.syncStatus == "PENDING_CREATE" && proposal.producerId != uid) continue
             val request = database.quoteDao().find(proposal.buyerId, proposal.requestId) ?: continue
             if (request.producerId != proposal.producerId || request.syncStatus != "SYNCED") continue
@@ -198,6 +230,7 @@ internal class SunmySync @Inject constructor(
                     existing.getString("producerId") != proposal.producerId ||
                     existing.getString("requestId") != proposal.requestId ||
                     existing.getLong("unitPriceCents") != proposal.unitPriceCents ||
+                    existing.get("originalUnitPriceCents") != proposal.originalUnitPriceCents ||
                     existing.getLong("totalCents") != proposal.totalCents ||
                     existing.getLong("estimatedDays") != proposal.estimatedDays.toLong() ||
                     existing.getString("validUntil") != proposal.validUntil ||
@@ -267,9 +300,30 @@ internal class SunmySync @Inject constructor(
                 dao.upsert(ProposalEntity(doc.id, request, buyer, producer, price, total,
                     days.toInt(), until, status, created, updated, if (historical) "REMOTE_HISTORY" else "SYNCED",
                     if (historical) "Propuesta histórica o fuera del vínculo activo." else null,
-                    doc.getString("details")))
+                    doc.getString("details"),
+                    (doc.get("originalUnitPriceCents") as? Long)?.takeIf { it in 1..MAX_PROPOSAL_CENTS }))
             }
         }
+    }
+
+    private suspend fun recoverUnconfirmedAcceptance(
+        uid: String, proposal: ProposalEntity, remoteProposal: DocumentSnapshot?
+    ) {
+        if (proposal.buyerId != uid || proposal.syncStatus != "PENDING_UPDATE" || remoteProposal == null ||
+            remoteProposal.getString("status") != "PENDING" ||
+            remoteProposal.getString("buyerId") != uid ||
+            remoteProposal.getString("producerId") != proposal.producerId ||
+            remoteProposal.getString("requestId") != proposal.requestId) return
+        val localOrder = database.orderDao().findBySource(uid, "PROPOSAL", proposal.id)
+        if (localOrder != null || auth.currentUser?.uid != uid) return
+        val request = firestore.collection("quoteRequests").document(proposal.requestId).get(Source.SERVER).await()
+        if (!request.exists() || request.getString("buyerId") != uid ||
+            request.getString("producerId") != proposal.producerId ||
+            request.getString("activeProposalId") != proposal.id || request.getString("status") != "PROPOSED") return
+        val operation = firestore.collection("users").document(uid).collection("orderOperations")
+            .document("PROPOSAL_${proposal.id}").get(Source.SERVER).await()
+        if (operation.exists() || auth.currentUser?.uid != uid) return
+        restoreUnconfirmedProposalAcceptance(database, uid, proposal, "No se confirmó la aceptación en Firebase. Puedes volver a intentarlo.")
     }
 
     private suspend fun recordProposalCreationFailure(uid: String, proposal: ProposalEntity, message: String) {
@@ -292,6 +346,7 @@ internal class SunmySync @Inject constructor(
             "status" to proposal.status, "createdAt" to proposal.createdAt, "updatedAt" to proposal.updatedAt
         )
         proposal.details?.let { data["details"] = it }
+        proposal.originalUnitPriceCents?.let { data["originalUnitPriceCents"] = it }
         val request = firestore.collection("quoteRequests").document(proposal.requestId)
         val offers = firestore.collection("proposals")
         return firestore.runTransaction<String?> { transaction ->
@@ -309,6 +364,7 @@ internal class SunmySync @Inject constructor(
                 val matches = committed.getString("requestId") == proposal.requestId &&
                     committed.getString("producerId") == uid &&
                     committed.getLong("unitPriceCents") == proposal.unitPriceCents &&
+                    committed.get("originalUnitPriceCents") == proposal.originalUnitPriceCents &&
                     committed.getLong("totalCents") == proposal.totalCents &&
                     committed.getLong("estimatedDays") == proposal.estimatedDays.toLong() &&
                     committed.getString("validUntil") == proposal.validUntil &&
@@ -325,6 +381,21 @@ internal class SunmySync @Inject constructor(
                 if (status !in setOf("PENDING", "REJECTED", "EXPIRED", "REPLACED")) {
                     return@runTransaction "Otro envío ya respondió esta solicitud."
                 }
+            }
+            val original = proposal.originalUnitPriceCents
+                ?: return@runTransaction "Este borrador no conserva el precio original. Prepara una nueva propuesta."
+            val productId = related.getString("productId")
+                ?: return@runTransaction "La solicitud ya no tiene un producto válido."
+            val product = transaction.get(firestore.collection("products").document(productId))
+            if (product.getString("ownerId") != uid || product.getBoolean("isActive") != true) {
+                return@runTransaction "El producto ya no está disponible."
+            }
+            val available = product.getLong("stock")
+                ?: return@runTransaction "El producto no tiene stock verificable."
+            val requested = related.getLong("quantity") ?: 0L
+            if (available < requested) return@runTransaction "Stock insuficiente. Disponible: $available."
+            if (product.get("priceCents") != original) {
+                return@runTransaction "Cambió el precio del producto. Revisa el precio original y vuelve a preparar la propuesta."
             }
             transaction.set(offers.document(proposal.id), data)
             transaction.update(request, mapOf("activeProposalId" to proposal.id, "status" to "PROPOSED"))

@@ -6,8 +6,10 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -19,7 +21,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 internal enum class AppIcon {
-    Home, Search, Cart, Profile, Heart, Bell, Back, ChevronRight, Close, Package, Eye, EyeOff, Photo
+    Home, Search, Cart, Profile, Heart, Bell, Back, ChevronRight, Close, Delete, Package, Eye, EyeOff, Photo,
+    Clipboard, Check, Tool, Truck, PackageCheck, Clock, Calendar, Sunrise, Sun, Moon
 }
 
 @Composable
@@ -127,6 +130,24 @@ private fun AppIcon.outline(): Path = Path().apply {
             moveTo(18f, 6f)
             lineTo(6f, 18f)
         }
+        AppIcon.Delete -> {
+            moveTo(4f, 7f)
+            lineTo(20f, 7f)
+            moveTo(9f, 7f)
+            lineTo(9f, 4f)
+            lineTo(15f, 4f)
+            lineTo(15f, 7f)
+            moveTo(6f, 7f)
+            lineTo(7f, 20f)
+            quadraticTo(7.2f, 21f, 8.3f, 21f)
+            lineTo(15.7f, 21f)
+            quadraticTo(16.8f, 21f, 17f, 20f)
+            lineTo(18f, 7f)
+            moveTo(10f, 10f)
+            lineTo(10f, 18f)
+            moveTo(14f, 10f)
+            lineTo(14f, 18f)
+        }
         AppIcon.Eye, AppIcon.EyeOff -> {
             moveTo(2f, 12f)
             quadraticTo(12f, 0f, 22f, 12f)
@@ -146,6 +167,121 @@ private fun AppIcon.outline(): Path = Path().apply {
             lineTo(14f, 15f)
             lineTo(18f, 11f)
             lineTo(21f, 14f)
+        }
+        AppIcon.Clipboard -> {
+            moveTo(9f, 5f)
+            lineTo(7f, 5f)
+            quadraticTo(5f, 5f, 5f, 7f)
+            lineTo(5f, 19f)
+            quadraticTo(5f, 21f, 7f, 21f)
+            lineTo(17f, 21f)
+            quadraticTo(19f, 21f, 19f, 19f)
+            lineTo(19f, 7f)
+            quadraticTo(19f, 5f, 17f, 5f)
+            lineTo(15f, 5f)
+            addRoundRect(RoundRect(Rect(9f, 3f, 15f, 7f), CornerRadius(1f)))
+            moveTo(9f, 12f)
+            lineTo(15f, 12f)
+            moveTo(9f, 16f)
+            lineTo(15f, 16f)
+        }
+        AppIcon.Check -> {
+            moveTo(5f, 12f)
+            lineTo(10f, 17f)
+            lineTo(19f, 7f)
+        }
+        AppIcon.Clock -> {
+            addOval(Rect(3f, 3f, 21f, 21f))
+            moveTo(12f, 7f)
+            lineTo(12f, 12f)
+            lineTo(16f, 14f)
+        }
+        AppIcon.Calendar -> {
+            addRoundRect(RoundRect(Rect(3f, 5f, 21f, 21f), CornerRadius(2f)))
+            moveTo(3f, 10f)
+            lineTo(21f, 10f)
+            moveTo(8f, 3f)
+            lineTo(8f, 7f)
+            moveTo(16f, 3f)
+            lineTo(16f, 7f)
+        }
+        AppIcon.Sunrise -> {
+            moveTo(3f, 17f)
+            lineTo(21f, 17f)
+            moveTo(7f, 17f)
+            cubicTo(7f, 10.3f, 17f, 10.3f, 17f, 17f)
+            moveTo(12f, 6f)
+            lineTo(12f, 9f)
+            moveTo(5f, 10f)
+            lineTo(7f, 12f)
+            moveTo(19f, 10f)
+            lineTo(17f, 12f)
+            moveTo(6f, 20f)
+            lineTo(18f, 20f)
+        }
+        AppIcon.Sun -> {
+            addOval(Rect(7f, 7f, 17f, 17f))
+            moveTo(12f, 2.5f)
+            lineTo(12f, 4.5f)
+            moveTo(12f, 19.5f)
+            lineTo(12f, 21.5f)
+            moveTo(2.5f, 12f)
+            lineTo(4.5f, 12f)
+            moveTo(19.5f, 12f)
+            lineTo(21.5f, 12f)
+            moveTo(5f, 5f)
+            lineTo(6.5f, 6.5f)
+            moveTo(17.5f, 17.5f)
+            lineTo(19f, 19f)
+            moveTo(5f, 19f)
+            lineTo(6.5f, 17.5f)
+            moveTo(17.5f, 6.5f)
+            lineTo(19f, 5f)
+        }
+        AppIcon.Moon -> {
+            moveTo(20.5f, 15.5f)
+            cubicTo(17f, 22.5f, 7f, 22f, 4f, 15f)
+            cubicTo(1.5f, 9.5f, 5f, 4.5f, 10f, 3f)
+            cubicTo(8f, 9f, 13f, 16f, 20.5f, 15.5f)
+            close()
+        }
+        AppIcon.Tool -> {
+            moveTo(21f, 5f)
+            lineTo(17f, 9f)
+            lineTo(14f, 6f)
+            lineTo(18f, 2f)
+            cubicTo(13f, 1f, 9f, 5f, 11f, 10f)
+            lineTo(3f, 18f)
+            quadraticTo(1.5f, 20f, 3.5f, 21.5f)
+            quadraticTo(5f, 22.5f, 6.5f, 21f)
+            lineTo(14f, 13.5f)
+            cubicTo(19f, 15f, 23f, 10f, 21f, 5f)
+        }
+        AppIcon.Truck -> {
+            moveTo(4.5f, 17f)
+            lineTo(2f, 17f)
+            lineTo(2f, 6f)
+            lineTo(14f, 6f)
+            lineTo(14f, 17f)
+            moveTo(8.5f, 17f)
+            lineTo(16f, 17f)
+            moveTo(14f, 9f)
+            lineTo(19f, 9f)
+            lineTo(22f, 13f)
+            lineTo(22f, 17f)
+            lineTo(20f, 17f)
+            addOval(Rect(4.5f, 15f, 8.5f, 19f))
+            addOval(Rect(16f, 15f, 20f, 19f))
+        }
+        AppIcon.PackageCheck -> {
+            addRoundRect(RoundRect(Rect(3.5f, 7f, 20.5f, 21f), CornerRadius(2f)))
+            moveTo(3.5f, 7f)
+            lineTo(6.5f, 3f)
+            lineTo(17.5f, 3f)
+            lineTo(20.5f, 7f)
+            moveTo(8.5f, 14f)
+            lineTo(11f, 16.5f)
+            lineTo(15.5f, 12f)
         }
         AppIcon.Package -> {
             moveTo(12f, 2.7f)

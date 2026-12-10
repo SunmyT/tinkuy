@@ -2,6 +2,8 @@ package com.proyecto.myapplicationtinkuy
 
 import com.proyecto.myapplicationtinkuy.model.catalog.CatalogProduct
 import com.proyecto.myapplicationtinkuy.data.mapper.categoryId
+import com.proyecto.myapplicationtinkuy.model.order.formatCents
+import com.proyecto.myapplicationtinkuy.model.order.solesToCents
 import java.text.Normalizer
 import java.util.Locale
 
@@ -46,12 +48,11 @@ internal enum class Product(
         "Granos verdes de café peruano para tostar.", R.drawable.product_coffee);
 
     val maker: String get() = "$producer · $region"
-    val price: String get() = soles(unitPrice)
+    val price: String get() = formatCents(solesToCents(unitPrice))
     val searchText: String = listOf(title, producer, region, category?.label.orEmpty(), description)
         .joinToString(" ").searchable()
 }
 
-internal fun soles(amount: Int): String = "S/ $amount.00"
 
 //  --- Puente Room -> enum (temporal mientras migramos las pantallas) ---
 

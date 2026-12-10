@@ -30,6 +30,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -75,7 +76,8 @@ internal fun QuoteScreen(
     var requestId by rememberSaveable(product.id) { mutableStateOf(UUID.randomUUID().toString()) }
     var attempted by rememberSaveable(product.id) { mutableStateOf(false) }
     val quantity = quantityText.trim().toIntOrNull()?.takeIf { it > 0 }
-    val quantityError = attempted && quantity == null
+    val exceedsStock = quantity != null && quantity > product.stock
+    val quantityError = attempted && (quantity == null || exceedsStock)
 
     Column(Modifier.fillMaxSize()) {
         Header("Solicitar cotización", back = back)
@@ -92,6 +94,7 @@ internal fun QuoteScreen(
                 Column {
                     Text(product.name, style = MaterialTheme.typography.titleMedium, color = Ink)
                     Text(listOf(product.producer, product.region).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = Muted)
+                    Text("Stock disponible: ${product.stock}", style = MaterialTheme.typography.bodySmall, color = Muted)
                 }
             }
 
@@ -106,9 +109,13 @@ internal fun QuoteScreen(
                 modifier = Modifier.fillMaxWidth(),
                 enabled = !isSaving,
                 label = { Text("Cantidad requerida") },
-                supportingText = if (quantityError) {
-                    { Text("Ingresa una cantidad entera mayor que cero.") }
-                } else null,
+                supportingText = {
+                    Text(when {
+                        quantityError && quantity == null -> "Ingresa una cantidad entera mayor que cero."
+                        quantityError -> "Stock insuficiente. Disponible: ${product.stock}."
+                        else -> "Disponible: ${product.stock} unidades."
+                    })
+                },
                 isError = quantityError,
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
@@ -146,7 +153,7 @@ internal fun QuoteScreen(
                 enabled = !isSaving
             ) {
                 attempted = true
-                if (quantity != null) onSave(requestId, quantity, note)
+                if (quantity != null && quantity <= product.stock) onSave(requestId, quantity, note)
             }
         }
     }
@@ -213,7 +220,8 @@ internal fun QuoteRequestsScreen(
     go: (Screen) -> Unit,
     quotes: List<ShopQuote>,
     message: String? = null,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onOpenQuote: (String) -> Unit
 ) = Page(Screen.Requests, go) {
     Column(Modifier.fillMaxSize()) {
         Header("Solicitudes de cotización", back = onBack)
@@ -226,20 +234,22 @@ internal fun QuoteRequestsScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 if (message != null) item { Text(message, color = Muted) }
-                items(quotes, key = { it.requestId }) { quote -> QuoteCard(quote) }
+                items(quotes, key = { it.requestId }) { quote -> QuoteCard(quote) { onOpenQuote(quote.requestId) } }
             }
         }
     }
 }
 
 private fun quoteStorageLabel(quote: ShopQuote): String = when {
+    quote.syncStatus == "CREATE_REJECTED_STOCK" -> "Rechazada: stock insuficiente"
+    quote.syncStatus == "CREATE_REJECTED" -> "Rechazada por Firebase"
     quote.syncStatus == "SYNCED" || quote.syncStatus == "REMOTE_HISTORY" -> "Sincronizada"
     com.proyecto.myapplicationtinkuy.BuildConfig.COMMERCIAL_SYNC_ENABLED -> "Pendiente de sincronización"
     else -> "Guardada en este dispositivo"
 }
 
 @Composable
-private fun QuoteCard(quote: ShopQuote) {
+private fun QuoteCard(quote: ShopQuote, onOpen: () -> Unit) {
     val date = remember(quote.createdAtMillis) {
         DateFormat.getDateInstance(DateFormat.MEDIUM, Locale.forLanguageTag("es-PE"))
             .format(Date(quote.createdAtMillis))
@@ -260,6 +270,7 @@ private fun QuoteCard(quote: ShopQuote) {
                 Text(quote.note, style = MaterialTheme.typography.bodyMedium, color = Ink)
             }
             Text("${quoteStorageLabel(quote)} · $date", style = MaterialTheme.typography.labelMedium, color = Muted)
+            TextButton(onClick = onOpen) { Text("Ver detalle") }
         }
     }
 }

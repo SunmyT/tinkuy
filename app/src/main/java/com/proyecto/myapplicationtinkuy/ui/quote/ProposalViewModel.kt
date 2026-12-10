@@ -3,6 +3,7 @@ package com.proyecto.myapplicationtinkuy.ui.quote
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.proyecto.myapplicationtinkuy.Product
+import com.proyecto.myapplicationtinkuy.model.order.parseSolesToCents
 import com.proyecto.myapplicationtinkuy.model.quote.Proposal
 import com.proyecto.myapplicationtinkuy.model.quote.MAX_PROPOSAL_CENTS
 import com.proyecto.myapplicationtinkuy.model.quote.ProposalStatus
@@ -22,13 +23,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-internal fun proposalPriceCents(price: String): Long? {
-    val input = price.trim()
-    if (!input.matches(Regex("[0-9]+([.,][0-9]{1,2})?"))) return null
-    return runCatching {
-        input.replace(',', '.').toBigDecimal().movePointRight(2).longValueExact()
-    }.getOrNull()?.takeIf { it in 1..MAX_PROPOSAL_CENTS }
-}
+internal fun proposalPriceCents(price: String): Long? =
+    parseSolesToCents(price)?.takeIf { it in 1..MAX_PROPOSAL_CENTS }
 
 internal class ProposalViewModel(
     private val userId: String,
@@ -53,6 +49,15 @@ internal class ProposalViewModel(
         createdOrderId
     ) { list, quoteList, isSaving, message, orderId ->
         val now = today()
+        val acceptanceError = orderId?.let { currentOrderId ->
+            list.firstOrNull { proposal ->
+                UUID.nameUUIDFromBytes("$userId/PROPOSAL/${proposal.id}".toByteArray()).toString() == currentOrderId
+            }?.syncError
+        }
+        val recoveryError = list.firstOrNull {
+            it.buyerId == userId && it.status in setOf(ProposalStatus.PENDING, ProposalStatus.ACCEPTED) &&
+                !it.syncError.isNullOrBlank()
+        }?.syncError
         val quoteByRequest = quoteList.associateBy { it.requestId }
         ProposalUiState(
             isLoading = false,
@@ -71,15 +76,16 @@ internal class ProposalViewModel(
                 )
             },
             isSaving = isSaving,
-            error = message,
+            error = message ?: acceptanceError ?: recoveryError,
             createdOrderId = orderId
         )
     }.catch {
         emit(ProposalUiState(isLoading = false, error = "No pudimos cargar las propuestas."))
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ProposalUiState())
 
-    fun accept(proposalId: String) = decide {
-        acceptAndOrder(userId, proposalId)
+    fun accept(proposalId: String) {
+        createdOrderId.value = null
+        decide { acceptAndOrder(userId, proposalId) }
     }
 
     fun reject(proposalId: String) = decide {
@@ -87,14 +93,15 @@ internal class ProposalViewModel(
         null
     }
 
-    fun send(request: QuoteRequest, price: String, days: String, validUntil: String, details: String) = decide {
-        val cents = proposalPriceCents(price) ?: error("Precio inválido")
+    fun send(request: QuoteRequest, priceCents: Long, originalPriceCents: Long, days: String, validUntil: String, details: String) = decide {
+        require(priceCents in 1..MAX_PROPOSAL_CENTS) { "Precio inválido" }
         val duration = days.toIntOrNull() ?: error("Plazo inválido")
         val now = System.currentTimeMillis()
         proposals.create(userId, Proposal(
             UUID.randomUUID().toString(), request.id, request.buyerId, request.producerId,
-            cents, Math.multiplyExact(cents, request.quantity.toLong()), duration, validUntil.trim(),
-            ProposalStatus.PENDING, now, now, details = details.trim().takeIf { it.isNotEmpty() }
+            priceCents, Math.multiplyExact(priceCents, request.quantity.toLong()), duration, validUntil.trim(),
+            ProposalStatus.PENDING, now, now, details = details.trim().takeIf { it.isNotEmpty() },
+            originalUnitPriceCents = originalPriceCents
         ))
         null
     }

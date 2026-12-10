@@ -29,8 +29,5 @@ internal fun CommerceCard(modifier: Modifier = Modifier, content: @Composable Co
     }
 }
 
-internal fun commerceMoney(cents: Long): String =
-    "S/ " + String.format(Locale.US, "%d.%02d", cents / 100, cents % 100)
-
 internal fun commerceDate(millis: Long): String =
     DateFormat.getDateInstance(DateFormat.MEDIUM, Locale.forLanguageTag("es-PE")).format(Date(millis))

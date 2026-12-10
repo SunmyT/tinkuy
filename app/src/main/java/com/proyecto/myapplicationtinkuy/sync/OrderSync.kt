@@ -1,5 +1,7 @@
 package com.proyecto.myapplicationtinkuy.sync
 
+import com.proyecto.myapplicationtinkuy.model.quote.MAX_PROPOSAL_CENTS
+
 import androidx.room.withTransaction
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -10,6 +12,7 @@ import com.proyecto.myapplicationtinkuy.data.local.dao.OrderWithItems
 import com.proyecto.myapplicationtinkuy.data.local.entity.OrderEntity
 import com.proyecto.myapplicationtinkuy.data.local.entity.OrderEventEntity
 import com.proyecto.myapplicationtinkuy.data.local.entity.OrderItemEntity
+import com.proyecto.myapplicationtinkuy.data.local.entity.ProposalEntity
 import com.proyecto.myapplicationtinkuy.data.remote.CommercialOrdersRemote
 import com.proyecto.myapplicationtinkuy.data.remote.PurchaseOutcome
 import com.proyecto.myapplicationtinkuy.model.order.OrderSourceType
@@ -186,9 +189,30 @@ internal suspend fun discardRejectedPurchase(
         if (order.sourceType == "CART") {
             database.cartDao().setCheckoutError(order.buyerId, "Compra rechazada. $reason")
             database.cartDao().recordCheckoutRejection(order.buyerId, order.sourceId, reason)
+        } else if (order.sourceType == "PROPOSAL") {
+            val proposals = database.proposalDao()
+            val proposal = proposals.find(order.sourceId, order.buyerId)
+            if (proposal != null && proposal.producerId == order.producerId && proposal.status == "ACCEPTED") {
+                proposals.upsert(proposal.copy(status = "PENDING", syncStatus = "SYNCED", lastSyncError = reason))
+            }
         }
         dao.deleteUnconfirmed(order.id)
     }
+}
+
+internal suspend fun restoreUnconfirmedProposalAcceptance(
+    database: AppDatabase, uid: String, expected: ProposalEntity, reason: String
+): Boolean = database.withTransaction {
+    if (uid != expected.buyerId || expected.status != "ACCEPTED" || expected.syncStatus != "PENDING_UPDATE") {
+        return@withTransaction false
+    }
+    val dao = database.proposalDao()
+    val current = dao.find(expected.id, uid)
+    if (current != expected || database.orderDao().findBySource(uid, "PROPOSAL", expected.id) != null) {
+        return@withTransaction false
+    }
+    dao.upsert(expected.copy(status = "PENDING", syncStatus = "SYNCED", lastSyncError = reason))
+    true
 }
 
 private fun uuid(value: String) = runCatching { UUID.fromString(value).toString() == value }.getOrDefault(false)
@@ -221,7 +245,9 @@ internal fun decodeRemoteOrder(id: String, fields: Map<String, Any>, uid: String
             val quantity = (row["quantity"] as? Long)?.takeIf { it in 1..999 } ?: return null
             val price = (row["unitPriceCents"] as? Long)?.takeIf { it > 0 && it <= (Long.MAX_VALUE - subtotal) / quantity } ?: return null
             subtotal += price * quantity
-            OrderItemEntity(id, position, productId, quantity.toInt(), productName, price)
+            val original = (row["originalUnitPriceCents"] as? Long)
+                ?.takeIf { !legacy && sourceType == "PROPOSAL" && it in 1..MAX_PROPOSAL_CENTS }
+            OrderItemEntity(id, position, productId, quantity.toInt(), productName, price, original)
         }
         val shipping = if (legacy) (get("shippingCents") as? Long)?.takeIf { it >= 0 } ?: return null else 0
         if (shipping > 214748364799L - subtotal || get("totalCents") != subtotal + shipping) return null

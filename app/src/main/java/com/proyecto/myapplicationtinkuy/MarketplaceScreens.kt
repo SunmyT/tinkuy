@@ -349,8 +349,8 @@ internal fun Proposals(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(item.product.maker)
                     Text("Cantidad: " + item.quantity)
-                    Text("Precio por unidad: " + soles(item.unitPrice))
-                    Text("Total: " + soles(item.subtotal), fontWeight = FontWeight.SemiBold)
+                    Text("Precio por unidad: " + formatCents(item.unitPriceCents))
+                    Text("Total: " + formatCents(item.subtotalCents), fontWeight = FontWeight.SemiBold)
                 }
             },
             confirmButton = {

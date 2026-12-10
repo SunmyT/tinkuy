@@ -2,6 +2,7 @@ package com.proyecto.myapplicationtinkuy.data.repository
 
 import com.proyecto.myapplicationtinkuy.data.local.dao.CategoryDao
 import com.proyecto.myapplicationtinkuy.data.local.dao.ProductDao
+import com.proyecto.myapplicationtinkuy.BuildConfig
 import com.proyecto.myapplicationtinkuy.data.local.entity.ProductEntity
 import com.proyecto.myapplicationtinkuy.data.mapper.UNASSIGNED_OWNER
 import com.proyecto.myapplicationtinkuy.data.mapper.seedCategories
@@ -16,12 +17,16 @@ import java.util.UUID
 class ProductRepositoryImpl(
     private val dao: ProductDao,
     private val categoryDao: CategoryDao,
-    private val schedule: (String) -> Unit = {}
+    private val schedule: (String) -> Unit = {},
+    private val seedSampleProducts: Boolean = !BuildConfig.COMMERCIAL_SYNC_ENABLED
 ) : ProductRepository {
 
     override fun observeAll(): Flow<List<ProductEntity>> = dao.observeAll()
 
-    override fun observeActive(): Flow<List<ProductEntity>> = dao.observeActive()
+    override fun observeActive(): Flow<List<ProductEntity>> = dao.observeActive().map { products ->
+        if (BuildConfig.COMMERCIAL_SYNC_ENABLED) products.filter { it.ownerId != UNASSIGNED_OWNER }
+        else products
+    }
 
     override fun observeCategories(): Flow<List<CatalogCategory>> =
         categoryDao.observeAll().map { items -> items.map { it.toCatalogCategory() } }
@@ -81,6 +86,6 @@ class ProductRepositoryImpl(
     // Carga los 5 productos del enum solo si la tabla está vacía
     override suspend fun seedIfEmpty() {
         if (categoryDao.count() == 0) categoryDao.upsertAll(seedCategories())
-        if (dao.count() == 0) dao.upsertAll(seedProducts())
+        if (seedSampleProducts && dao.count() == 0) dao.upsertAll(seedProducts())
     }
 }

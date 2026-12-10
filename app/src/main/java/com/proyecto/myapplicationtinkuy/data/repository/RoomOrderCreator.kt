@@ -20,7 +20,8 @@ internal class RoomOrderCreator(
             quantity = quote.quantity,
             productName = quote.title,
             unitPriceCents = proposal.unitPriceCents,
-            productId = quote.productId
+            productId = quote.productId,
+            originalUnitPriceCents = proposal.originalUnitPriceCents
         )
         return orders.create(
             buyerId, proposal.producerId, OrderSourceType.PROPOSAL, proposal.id, listOf(item)

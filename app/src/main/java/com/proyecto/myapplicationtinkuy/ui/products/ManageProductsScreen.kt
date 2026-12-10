@@ -6,12 +6,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.draw.clip
 import androidx.compose.material3.MaterialTheme
 import com.proyecto.myapplicationtinkuy.ui.components.CommerceCard
 import com.proyecto.myapplicationtinkuy.ui.components.Thumb
 import com.proyecto.myapplicationtinkuy.ui.components.ProductPhotoPlaceholder
-import com.proyecto.myapplicationtinkuy.ui.components.commerceMoney
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -24,14 +24,19 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.proyecto.myapplicationtinkuy.Screen
 import com.proyecto.myapplicationtinkuy.model.catalog.CatalogProduct
 import com.proyecto.myapplicationtinkuy.model.catalog.ProductDraft
+import com.proyecto.myapplicationtinkuy.model.order.formatCents
+import com.proyecto.myapplicationtinkuy.model.order.formatSolesInput
+import com.proyecto.myapplicationtinkuy.model.order.parseSolesToCents
 import com.proyecto.myapplicationtinkuy.ui.components.Header
 import com.proyecto.myapplicationtinkuy.ui.components.Page
 import java.util.UUID
@@ -70,7 +75,7 @@ internal fun ManageProductsScreen(
                             Text(product.name.ifBlank { "Producto sin nombre" }, style = MaterialTheme.typography.titleMedium)
                             val categoryName = categories.find { it.id == product.categoryId }?.name
                             Text(categoryName?.takeIf { it.isNotBlank() } ?: "Sin categoría")
-                            Text(if (product.priceCents > 0) commerceMoney(product.priceCents) else "Precio sin indicar")
+                            Text(if (product.priceCents > 0) formatCents(product.priceCents) else "Precio sin indicar")
                             val stock = product.stock.takeIf { it >= 0 }?.toString()
                             val unit = product.unit.takeIf { it.isNotBlank() }
                             Text(if (stock == null) "Stock sin indicar" else "Stock disponible: $stock")
@@ -126,14 +131,19 @@ internal fun ManageProductsScreen(
             }
         )
     }
-    if (editing != null) {
+    if (editing == "" || selected != null) {
         var title by rememberSaveable(editing) { mutableStateOf(selected?.name.orEmpty()) }
         var description by rememberSaveable(editing) { mutableStateOf(selected?.description.orEmpty()) }
-        var price by rememberSaveable(editing) { mutableStateOf(selected?.priceCents?.toString().orEmpty()) }
+        // A draft saved by the old form stored its input in cents.
+        var price by key("product-price-in-soles") {
+            rememberSaveable(editing) { mutableStateOf(selected?.priceCents?.let(::formatSolesInput).orEmpty()) }
+        }
         var stock by rememberSaveable(editing) { mutableStateOf(selected?.stock?.toString().orEmpty()) }
         var unit by rememberSaveable(editing) { mutableStateOf(selected?.unit.orEmpty()) }
         var image by rememberSaveable(editing) { mutableStateOf(selected?.imagePath.orEmpty()) }
         var categoryId by rememberSaveable(editing) { mutableStateOf(selected?.categoryId) }
+        val priceCents = parseSolesToCents(price)
+        val stockUnits = stock.toIntOrNull()
         AlertDialog(
             onDismissRequest = { editing = null },
             title = { Text(if (selected == null) "Nuevo producto" else "Editar producto") },
@@ -142,7 +152,12 @@ internal fun ManageProductsScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(title, { title = it }, label = { Text("Nombre") })
                     OutlinedTextField(description, { description = it }, label = { Text("Descripción") })
-                    OutlinedTextField(price, { price = it }, label = { Text("Precio en céntimos") })
+                    OutlinedTextField(
+                        price, { price = it }, label = { Text("Precio en soles") },
+                        prefix = { Text("S/") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true, isError = price.isNotBlank() && priceCents == null
+                    )
                     OutlinedTextField(stock, { stock = it }, label = { Text("Stock inicial") }, enabled = selected == null)
                     OutlinedTextField(unit, { unit = it }, label = { Text("Unidad") })
                     com.proyecto.myapplicationtinkuy.ui.components.CloudPhoto(
@@ -162,11 +177,11 @@ internal fun ManageProductsScreen(
             },
             confirmButton = {
                 TextButton(
-                    enabled = price.toLongOrNull() != null && stock.toIntOrNull() != null &&
+                    enabled = priceCents != null && stockUnits != null &&
                         (categoryId != null || selected != null),
                     onClick = {
                         val draft = ProductDraft(uid, categoryId, title, description,
-                            price.toLong(), stock.toInt(), unit, image,
+                            priceCents ?: return@TextButton, stockUnits ?: return@TextButton, unit, image,
                             selected?.producer ?: name, selected?.region.orEmpty())
                         save(draft, selected?.id) { editing = null }
                     }

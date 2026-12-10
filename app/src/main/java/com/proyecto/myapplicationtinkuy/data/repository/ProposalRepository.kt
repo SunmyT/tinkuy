@@ -53,6 +53,7 @@ internal class RoomProposalRepository(
     override suspend fun create(userId: String, proposal: Proposal) {
         require(userId.isNotBlank() && proposal.id.isNotBlank() && proposal.requestId.isNotBlank())
         require(userId == proposal.producerId) { "Solo el productor puede enviar la propuesta." }
+        require(proposal.originalUnitPriceCents?.let { it in 1..MAX_PROPOSAL_CENTS } == true)
         require(proposal.unitPriceCents in 1..MAX_PROPOSAL_CENTS &&
             proposal.totalCents in 1..MAX_PROPOSAL_CENTS && proposal.estimatedDays > 0)
         require(proposal.details == null || proposal.details.length <= MAX_PROPOSAL_DETAILS)
@@ -63,6 +64,11 @@ internal class RoomProposalRepository(
                 val request = requireNotNull(requests.find(proposal.buyerId, proposal.requestId))
                 require(request.producerId == userId && request.status in setOf("PENDING", "PROPOSED"))
                 require(Math.multiplyExact(proposal.unitPriceCents, request.quantity.toLong()) == proposal.totalCents)
+                val product = requireNotNull(database.productDao().getById(request.productId)) {
+                    "El producto ya no está disponible."
+                }
+                require(product.ownerId == userId && product.isActive) { "El producto ya no está disponible." }
+                require(request.quantity <= product.stock) { "Stock insuficiente. Disponible: ${product.stock}." }
             }
             val sent = dao.observeByProducer(userId).first()
             if (sent.any { it.requestId == proposal.requestId && it.toModel().blocksNewProposal(today()) }) {

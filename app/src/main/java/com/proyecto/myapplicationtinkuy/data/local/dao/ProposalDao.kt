@@ -29,7 +29,7 @@ interface ProposalDao {
     suspend fun upsert(proposal: ProposalEntity)
 
     @Query(
-        "UPDATE proposals SET status = :status, updated_at = :updatedAt, sync_status = :syncStatus " +
+        "UPDATE proposals SET status = :status, updated_at = :updatedAt, sync_status = :syncStatus, last_sync_error = NULL " +
                 "WHERE id = :id AND buyer_id = :buyerId AND status = :expectedStatus"
     )
     suspend fun updateStatus(id: String, buyerId: String, status: String, expectedStatus: String, updatedAt: Long, syncStatus: String): Int

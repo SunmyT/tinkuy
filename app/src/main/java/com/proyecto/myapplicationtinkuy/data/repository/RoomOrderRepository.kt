@@ -80,7 +80,8 @@ internal class RoomOrderRepository(
                     productId = item.productId,
                     quantity = item.quantity,
                     productName = item.productName,
-                    unitPriceCents = item.unitPriceCents
+                    unitPriceCents = item.unitPriceCents,
+                    originalUnitPriceCents = item.originalUnitPriceCents
                 )
             }
             dao.insertOrder(order)
@@ -151,7 +152,8 @@ internal class RoomOrderRepository(
                 centsToSoles(it.unitPriceCents),
                 it.productName,
                 it.unitPriceCents,
-                it.productId
+                it.productId,
+                it.originalUnitPriceCents
             )
         },
         shipping = centsToSoles(order.shippingCents),
