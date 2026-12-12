@@ -240,7 +240,7 @@ class OrderMigrationTest {
     @Test
     // Comprueba que ambos esquemas de la versión 4 conserven carritos, cotizaciones y pedidos al actualizarse.
     fun upgradesBothVersionFourSchemasWithoutLosingCartQuotesOrOrders() {
-        for (sunmy in listOf(false, true)) {
+        for (hasProposalsTable in listOf(false, true)) {
             val name = "integrated-v4-${UUID.randomUUID()}.db"
             try {
                 openLegacyDatabase(name).use { legacy ->
@@ -248,7 +248,7 @@ class OrderMigrationTest {
                     legacy.execSQL("INSERT INTO carts VALUES ('buyer-a', 'checkout-a')")
                     legacy.execSQL("INSERT INTO cart_items VALUES ('buyer-a', 'Alpaca', 2)")
                     legacy.execSQL("INSERT INTO quotes VALUES ('buyer-a', 'request-a', 'Alpaca', 'Alpaca', 'Productor', 2, 'Detalle', 1)")
-                    if (sunmy) {
+                    if (hasProposalsTable) {
                         com.proyecto.myapplicationtinkuy.data.local.migration.createProposalsTable(legacy)
                         legacy.execSQL("INSERT INTO proposals VALUES ('proposal-a','request-a','buyer-a','producer-a',2550,5100,3,'2099-01-01','ACCEPTED',1,1,'PENDING_UPDATE',NULL)")
                         legacy.execSQL("UPDATE orders SET request_id = 'proposal:proposal-a' WHERE request_id = 'cart-1'")
@@ -276,8 +276,8 @@ class OrderMigrationTest {
                             assertEquals(3, it.count)
                             while (it.moveToNext()) UUID.fromString(it.getString(0))
                         }
-                        db.query("SELECT id FROM proposals").use { assertEquals(if (sunmy) 1 else 0, it.count) }
-                        if (sunmy) {
+                        db.query("SELECT id FROM proposals").use { assertEquals(if (hasProposalsTable) 1 else 0, it.count) }
+                        if (hasProposalsTable) {
                             db.query("SELECT id FROM orders WHERE source_type = 'PROPOSAL' AND source_id = 'proposal-a'").use {
                                 assertEquals(1, it.count)
                             }

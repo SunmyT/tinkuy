@@ -17,7 +17,7 @@ import com.proyecto.myapplicationtinkuy.data.remote.CommercialOrdersRemote
 import com.proyecto.myapplicationtinkuy.model.quote.Proposal
 import com.proyecto.myapplicationtinkuy.model.quote.ProposalStatus
 import com.proyecto.myapplicationtinkuy.sync.OrderSync
-import com.proyecto.myapplicationtinkuy.sync.SunmySync
+import com.proyecto.myapplicationtinkuy.sync.CartAndQuoteSync
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
@@ -50,8 +50,8 @@ class HistoricalPricesSyncTest {
                 val sellerCloud = FirebaseFirestore.getInstance(sellerApp).apply { useEmulator(BuildConfig.FIREBASE_EMULATOR_HOST, 8080) }
                 val buyerAccount = FirebaseAuthRepository(buyerAuth)
                 val sellerAccount = FirebaseAuthRepository(sellerAuth)
-                val buyerSync = SunmySync(buyerDb, buyerCloud, buyerAccount)
-                val sellerSync = SunmySync(sellerDb, sellerCloud, sellerAccount)
+                val buyerSync = CartAndQuoteSync(buyerDb, buyerCloud, buyerAccount)
+                val sellerSync = CartAndQuoteSync(sellerDb, sellerCloud, sellerAccount)
                 val productId = UUID.randomUUID().toString()
                 val product = sellerCloud.collection("products").document(productId)
                 product.set(mapOf(

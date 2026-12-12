@@ -16,7 +16,7 @@ import com.proyecto.myapplicationtinkuy.data.remote.StockAdjustmentsRemote
 import com.proyecto.myapplicationtinkuy.sync.ProfileSync
 import com.proyecto.myapplicationtinkuy.sync.SyncParticipant
 import com.proyecto.myapplicationtinkuy.sync.SyncScheduler
-import com.proyecto.myapplicationtinkuy.sync.SunmySync
+import com.proyecto.myapplicationtinkuy.sync.CartAndQuoteSync
 import com.proyecto.myapplicationtinkuy.sync.CatalogSync
 import com.proyecto.myapplicationtinkuy.sync.OrderSync
 import dagger.Module
@@ -78,7 +78,7 @@ internal object AppModule {
 
     @Provides @IntoSet
     // Registra el componente que sincroniza carritos, solicitudes y propuestas.
-    fun sunmySync(sync: SunmySync): SyncParticipant = sync
+    fun cartAndQuoteSync(sync: CartAndQuoteSync): SyncParticipant = sync
 
     @Provides @IntoSet
     // Registra el componente que sincroniza categorías, productos y perfiles públicos.

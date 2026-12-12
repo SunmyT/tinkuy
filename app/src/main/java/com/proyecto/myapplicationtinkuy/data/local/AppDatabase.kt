@@ -4,7 +4,7 @@ import android.content.Context
 import com.proyecto.myapplicationtinkuy.data.local.dao.ProposalDao
 import com.proyecto.myapplicationtinkuy.data.local.entity.ProposalEntity
 import com.proyecto.myapplicationtinkuy.data.local.migration.createProposalsTable
-import com.proyecto.myapplicationtinkuy.data.local.migration.migrateSunmyToV12
+import com.proyecto.myapplicationtinkuy.data.local.migration.migrateCartAndQuotesToV12
 import com.proyecto.myapplicationtinkuy.data.local.migration.migrateProductSyncToV13
 import com.proyecto.myapplicationtinkuy.data.local.migration.migrateOrderSyncToV13
 import androidx.room.Database
@@ -165,7 +165,7 @@ abstract class AppDatabase : RoomDatabase() {
             // Integra el esquema de propuestas, cotizaciones y carritos.
             override fun migrate(db: SupportSQLiteDatabase) {
                 createProposalsTable(db)
-                migrateSunmyToV12(db)
+                migrateCartAndQuotesToV12(db)
             }
         }
 
