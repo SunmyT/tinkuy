@@ -16,6 +16,7 @@ internal data class PriceComparison(
     }
 }
 
+// Compara el precio original y el ofrecido para calcular el ahorro o el incremento.
 internal fun comparePrices(original: Long?, agreed: Long, quantity: Int): PriceComparison? {
     if (original == null || original <= 0 || agreed <= 0 || quantity <= 0) return null
     return try {

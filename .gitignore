@@ -6,6 +6,7 @@
 .idea/
 local.properties
 **/local.properties
+/installer/firstrun.data
 captures/
 .externalNativeBuild/
 .cxx/
@@ -25,6 +26,7 @@ service_account*.json
 *.keystore
 *.p12
 *.pfx
+*.p8
 *.pem
 *.key
 /.firebaserc
@@ -36,6 +38,8 @@ service_account*.json
 /Tinkuy-Emulator-Backups/
 /room-backups/
 /firebase-export-*/
+**/firebase-backups/
+**/firebase-backup-*/
 **/auth_export/
 **/firestore_export/
 **/firebase-export-metadata.json
@@ -54,6 +58,9 @@ service_account*.json
 *.log
 *.tmp
 *.bak
+*.swp
+*.hprof
+*.dmp
 firebase-debug.log*
 firestore-debug.log*
 ui-debug.log*

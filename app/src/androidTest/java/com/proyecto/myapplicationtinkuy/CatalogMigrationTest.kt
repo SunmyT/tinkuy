@@ -9,7 +9,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.proyecto.myapplicationtinkuy.data.local.AppDatabase
 import com.proyecto.myapplicationtinkuy.data.local.migration.migrateCatalogToV9
 import com.proyecto.myapplicationtinkuy.data.local.migration.migrateProductContractToV10
-import com.proyecto.myapplicationtinkuy.data.mapper.seedCategories
 import java.util.UUID
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -21,6 +20,7 @@ class CatalogMigrationTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
     @Test
+    // Comprueba que la migración del catálogo añada los nuevos campos sin perder productos.
     fun existingProductsKeepTheirDataAndGetTheNewContractFields() {
         val name = "catalog-v8-" + UUID.randomUUID() + ".db"
         try {
@@ -29,7 +29,7 @@ class CatalogMigrationTest {
 
                 db.query("SELECT title, unitPrice, category, category_id, owner_id, stock, unit, is_active FROM products ORDER BY id").use { c ->
                     assertEquals(2, c.count)
-                    c.moveToNext() // Alpaca
+                    c.moveToNext()
                     assertEquals("Tejido de Alpaca", c.getString(0))
                     assertEquals(85, c.getInt(1))
                     assertEquals("Textiles", c.getString(2))
@@ -38,7 +38,7 @@ class CatalogMigrationTest {
                     assertEquals(20, c.getInt(5))
                     assertEquals("unidad", c.getString(6))
                     assertEquals(1, c.getInt(7))
-                    c.moveToNext() // Retablo: no tiene categoría
+                    c.moveToNext()
                     assertEquals(true, c.isNull(2))
                     assertEquals(true, c.isNull(3))
                 }
@@ -52,6 +52,7 @@ class CatalogMigrationTest {
     }
 
     @Test
+    // Comprueba que los productos migrados sigan el formato de catálogo y guarden el precio en céntimos.
     fun productsFollowTheContractWithPriceInCents() {
         val name = "catalog-v8-" + UUID.randomUUID() + ".db"
         try {
@@ -64,9 +65,9 @@ class CatalogMigrationTest {
                         "FROM products ORDER BY id"
                 ).use { c ->
                     assertEquals(2, c.count)
-                    c.moveToNext() // Alpaca
+                    c.moveToNext()
                     assertEquals("Tejido de Alpaca", c.getString(1))
-                    assertEquals(8_500L, c.getLong(2)) // 85 soles
+                    assertEquals(8_500L, c.getLong(2))
                     assertEquals("Alpaca", c.getString(3))
                     assertEquals("textiles", c.getString(4))
                     assertEquals("unassigned", c.getString(5))
@@ -75,7 +76,7 @@ class CatalogMigrationTest {
                     assertEquals(1, c.getInt(8))
                     assertEquals("Tejidos Killa", c.getString(9))
                     assertEquals("Cusco", c.getString(10))
-                    c.moveToNext() // Retablo
+                    c.moveToNext()
                     assertEquals(12_000L, c.getLong(2))
                     assertEquals(true, c.isNull(4))
                 }
@@ -94,7 +95,8 @@ class CatalogMigrationTest {
     }
 
     @Test
-    fun migratedCategoriesAreTheSameOnesTheSeedCreates() {
+    // Comprueba que la migración conserve las categorías previstas por el esquema antiguo.
+    fun migrationPreservesTheHistoricalCategories() {
         val name = "catalog-v8-" + UUID.randomUUID() + ".db"
         try {
             openLegacyDatabase(name).use { db ->
@@ -103,9 +105,11 @@ class CatalogMigrationTest {
                     val migrated = buildList {
                         while (c.moveToNext()) add(listOf(c.getString(0), c.getString(1), c.getString(2), c.getInt(3) == 1, c.getLong(4)))
                     }
-                    val seeded = seedCategories().sortedBy { it.id }
-                        .map { listOf(it.id, it.name, it.description, it.isActive, it.updatedAt) }
-                    assertEquals(seeded, migrated)
+                    assertEquals(listOf(
+                        listOf("ceramics", "Cerámica", "Productos de cerámica", true, 0L),
+                        listOf("food", "Alimentos", "Productos de alimentos", true, 0L),
+                        listOf("textiles", "Textiles", "Productos de textiles", true, 0L)
+                    ), migrated)
                 }
             }
         } finally {
@@ -114,6 +118,7 @@ class CatalogMigrationTest {
     }
 
     @Test
+    // Compara las tablas migradas con las que Room crea en una instalación nueva.
     fun migratedTablesMatchTheOnesRoomCreatesFromTheEntities() {
         val legacyName = "catalog-v8-" + UUID.randomUUID() + ".db"
         val freshName = "catalog-fresh-" + UUID.randomUUID() + ".db"
@@ -137,9 +142,10 @@ class CatalogMigrationTest {
         }
     }
 
-    /** Base mínima con la tabla products de la versión 8 y datos de ejemplo. */
+    // Prepara una base con el esquema antiguo y los registros necesarios para probar la migración.
     private fun openLegacyDatabase(name: String): SupportSQLiteDatabase {
         val callback = object : SupportSQLiteOpenHelper.Callback(8) {
+            // Inicializa el componente cuando Android lo crea.
             override fun onCreate(db: SupportSQLiteDatabase) {
                 db.execSQL("""
                     CREATE TABLE products (
@@ -152,12 +158,14 @@ class CatalogMigrationTest {
                 db.execSQL("INSERT INTO products VALUES ('Retablo','Retablo ayacuchano','Artesanía de Huamanga','Ayacucho',120,NULL,'Retablo','Retablo')")
             }
 
+            // Únicamente actualiza la estructura que necesita el caso para representar la versión antigua.
             override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
         }
         val config = SupportSQLiteOpenHelper.Configuration.builder(context).name(name).callback(callback).build()
         return FrameworkSQLiteOpenHelperFactory().create(config).writableDatabase
     }
 
+    // Devuelve las columnas y tipos de la tabla para compararlos con el esquema esperado.
     private fun describeColumns(db: SupportSQLiteDatabase, table: String): List<String> =
         db.query("PRAGMA table_info($table)").use { c ->
             buildList {
@@ -168,6 +176,7 @@ class CatalogMigrationTest {
             }.sorted()
         }
 
+    // Devuelve los índices de la tabla para comparar el esquema antiguo y el actualizado.
     private fun describeIndices(db: SupportSQLiteDatabase, table: String): List<String> =
         db.query("PRAGMA index_list($table)").use { c ->
             val rows = buildList {
@@ -183,6 +192,7 @@ class CatalogMigrationTest {
             }.sorted()
         }
 
+    // Devuelve las claves foráneas que usa la tabla para comprobar sus relaciones.
     private fun describeForeignKeys(db: SupportSQLiteDatabase, table: String): List<String> =
         db.query("PRAGMA foreign_key_list($table)").use { c ->
             buildList {

@@ -23,16 +23,19 @@ internal class SyncWorker(
     private val participants: Set<SyncParticipant>,
     private val syncLock: Mutex
 ) : CoroutineWorker(context, parameters) {
+    // Ejecuta la sincronización y decide si el trabajo debe reintentarse.
     override suspend fun doWork(): Result {
         val uid = inputData.getString(UID) ?: return Result.failure()
         return syncLock.withLock { runParticipants(uid) }
     }
 
+    // Sincroniza los componentes de la aplicación para la cuenta actual.
     private suspend fun runParticipants(uid: String): Result = try {
         withTimeout(60_000) {
             var retry = false
             val rejected = mutableListOf<String>()
-            for (participant in participants) {
+            // Publica los datos del productor a partir del perfil que acaba de sincronizarse.
+            for (participant in participants.sortedBy { it !is ProfileSync }) {
                 if (auth.currentUser?.uid != uid) return@withTimeout Result.success()
                 try {
                     participant.synchronize(uid)
@@ -73,6 +76,7 @@ internal class SyncWorkerFactory @Inject constructor(
 ) : WorkerFactory() {
     private val syncLock = Mutex()
 
+    // Construye el trabajador encargado de sincronizar cuando el sistema ejecute la tarea.
     override fun createWorker(
         appContext: Context,
         workerClassName: String,

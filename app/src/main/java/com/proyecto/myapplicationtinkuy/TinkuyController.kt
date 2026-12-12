@@ -21,10 +21,7 @@ import kotlinx.coroutines.launch
 
 internal enum class MarketplaceWrite { Favorite }
 
-/**
- * Coordinates UI events and transient marketplace state.
- * Room and Firebase remain the sources of product and authentication data.
- */
+// Coordina la navegación y los estados temporales de pantalla. Los datos se leen de Room y Firebase.
 internal class TinkuyController(
     historyState: MutableState<ArrayList<String>>,
     homeCategoryState: MutableState<Category>,
@@ -52,9 +49,12 @@ internal class TinkuyController(
     val routeId: String get() = history.last().substringAfter(':', "")
     val productId: String get() = history.asReversed()
         .firstOrNull { it.startsWith("Detail:") }?.substringAfter(':').orEmpty()
+    // Comprueba si la acción indicada todavía se está ejecutando.
     fun busy(write: MarketplaceWrite): Boolean = writes[write]?.busy == true
+    // Devuelve el error que corresponde a la acción solicitada.
     fun error(write: MarketplaceWrite): String? = writes[write]?.error
 
+    // Combina los pedidos guardados con los cambios todavía pendientes de mostrar.
     fun orders(savedOrders: List<ShopOrder>): List<ShopOrder> {
         val recent = lastSavedOrder?.takeIf { it.first == currentOwner() }?.second
         val local = if (recent != null && savedOrders.none { it.id == recent.id }) {
@@ -65,13 +65,10 @@ internal class TinkuyController(
         return local
     }
 
+    // Busca el pedido que corresponde a la ruta de seguimiento actual.
     fun selectedOrder(orders: List<ShopOrder>): ShopOrder? = orders.firstOrNull { it.id == routeId }
 
-    fun handledProposals(orders: List<ShopOrder>, dismissed: Set<String>): Set<String> =
-        dismissed + orders.mapNotNull { order ->
-            order.requestId?.takeIf { it.startsWith(PROPOSAL_PREFIX) }?.removePrefix(PROPOSAL_PREFIX)
-        }
-
+    // Abre la pantalla indicada y conserva su origen para poder regresar.
     fun navigate(destination: Screen, id: String = "") {
         val entry = if (id.isEmpty()) destination.name else "${destination.name}:$id"
         if (entry == history.last()) return
@@ -88,6 +85,7 @@ internal class TinkuyController(
         }
     }
 
+    // Vuelve a la pantalla anterior conservando el origen de la navegación.
     fun back() {
         if (history.size > 1) {
             clearErrors()
@@ -95,20 +93,24 @@ internal class TinkuyController(
         }
     }
 
+    // Restablece la navegación al pasar del modo comprador al modo productor o viceversa.
     fun resetForModeChange() {
         history = arrayListOf(Screen.Home.name, Screen.Profile.name)
         orderFilter = OrderFilter.All
         clearErrors()
     }
 
+    // Abre la ficha del producto seleccionado y conserva la pantalla de origen.
     fun openProduct(selected: com.proyecto.myapplicationtinkuy.model.catalog.CatalogProduct) {
         navigate(Screen.Detail, selected.id)
     }
 
+    // Abre el seguimiento del pedido seleccionado.
     fun openOrder(order: ShopOrder) {
         navigate(Screen.Tracking, order.id)
     }
 
+    // Abre el resultado de un pedido generado desde el carrito.
     fun cartOrderSaved(order: ShopOrder) {
         val owner = currentOwner()?.takeIf { it == order.buyerId } ?: return
         lastSavedOrder = owner to order
@@ -116,18 +118,21 @@ internal class TinkuyController(
         if (screen == Screen.Cart) complete(Screen.OrderDone)
     }
 
+    // Cierra el flujo actual y navega a su resultado conservando el regreso.
     fun complete(destination: Screen, id: String = "") {
         clearErrors()
         val entry = if (id.isEmpty()) destination.name else "${destination.name}:$id"
         history = ArrayList(history.dropLast(1) + entry)
     }
 
+    // Agrega o quita el producto de los favoritos de la cuenta actual.
     fun setFavorite(productId: String, selected: Boolean) {
         runWrite(MarketplaceWrite.Favorite, "No pudimos actualizar tus favoritos.") { ownerId ->
             repositories.buyer.setFavorite(ownerId, productId, selected)
         }
     }
 
+    // Ejecuta una escritura y controla su estado de carga y error.
     private fun <T> runWrite(
         write: MarketplaceWrite,
         failureMessage: String,
@@ -143,6 +148,7 @@ internal class TinkuyController(
         val generation = sessionGeneration
         writes[write] = WriteState(busy = true)
         jobs[write] = scope.launch {
+            // Comprueba que la cuenta autenticada sigue siendo la indicada.
             fun isCurrentSession() = generation == sessionGeneration && currentOwner() == ownerId
             try {
                 val saved = work(ownerId)
@@ -163,10 +169,12 @@ internal class TinkuyController(
         }
     }
 
+    // Limpia los errores mostrados para que el usuario pueda reintentar.
     private fun clearErrors() {
         MarketplaceWrite.entries.filter { error(it) != null }.forEach { writes.remove(it) }
     }
 
+    // Limpia la navegación y las acciones pendientes al cambiar de cuenta.
     fun clearSession() {
         sessionGeneration++
         jobs.values.forEach { it.cancel() }
@@ -177,11 +185,10 @@ internal class TinkuyController(
     }
 }
 
-private const val PROPOSAL_PREFIX = "sample-proposal:"
-
 private data class WriteState(val busy: Boolean = false, val error: String? = null)
 
 @Composable
+// Conserva el controlador de navegación asociado a la sesión actual.
 internal fun rememberTinkuyController(
     ownerId: String?,
     repositories: MarketplaceRepositories,

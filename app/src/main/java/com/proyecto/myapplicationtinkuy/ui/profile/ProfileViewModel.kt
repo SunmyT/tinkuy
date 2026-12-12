@@ -15,8 +15,10 @@ internal class ProfileViewModel(private val repository: BuyerRepository) : ViewM
     val write = _write.asStateFlow()
     private var operation: Job? = null
 
+    // Observa los datos del perfil guardado para la cuenta indicada.
     fun observeProfile(uid: String) = repository.observeProfile(uid)
 
+    // Guarda los cambios del perfil de la cuenta y comunica el resultado a la pantalla.
     fun save(uid: String, profile: BuyerProfile) {
         if (operation?.isActive == true) return
         operation = viewModelScope.launch {
@@ -32,6 +34,7 @@ internal class ProfileViewModel(private val repository: BuyerRepository) : ViewM
         }
     }
 
+    // Limpia el estado de guardado del perfil al cambiar de sesión.
     fun clear() {
         operation?.cancel()
         operation = null

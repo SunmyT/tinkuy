@@ -27,6 +27,7 @@ class ProductManagementTest {
         priceCents = 4500, stock = 3, unit = "unidad"
     )
 
+    // Abre una base de prueba, ejecuta el caso y cierra la base al terminar.
     private fun withRepository(block: suspend (ProductRepositoryImpl) -> Unit) = runBlocking {
         val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         try {
@@ -37,6 +38,7 @@ class ProductManagementTest {
     }
 
     @Test
+    // Comprueba que un producto nuevo quede activo y aparezca en el catálogo.
     fun aCreatedProductIsActiveAndAppearsInTheCatalog() = withRepository { repository ->
         val id = repository.create(draft)
 
@@ -48,6 +50,7 @@ class ProductManagementTest {
     }
 
     @Test
+    // Comprueba que editar un producto cambie sus datos y conserve su identificador.
     fun editingChangesTheFieldsAndKeepsTheId() = withRepository { repository ->
         val id = repository.create(draft)
         repository.update(id, draft.copy(name = "Chullo andino", priceCents = 5000, stock = 10))
@@ -60,6 +63,7 @@ class ProductManagementTest {
     }
 
     @Test
+    // Comprueba que desactivar un producto lo oculte sin borrar su registro.
     fun deactivatingHidesTheProductButKeepsTheRow() = withRepository { repository ->
         val id = repository.create(draft)
         repository.deactivate(id, draft.ownerId)
@@ -70,6 +74,7 @@ class ProductManagementTest {
     }
 
     @Test
+    // Comprueba que editar un producto inactivo no lo vuelva a publicar.
     fun editingAnInactiveProductDoesNotReactivateIt() = withRepository { repository ->
         val id = repository.create(draft)
         repository.deactivate(id, draft.ownerId)
@@ -79,6 +84,7 @@ class ProductManagementTest {
     }
 
     @Test
+    // Comprueba el rechazo de datos inválidos y de productos que no existen.
     fun invalidDataAndUnknownIdsAreRejected() = withRepository { repository ->
         try {
             repository.create(draft.copy(priceCents = 0))

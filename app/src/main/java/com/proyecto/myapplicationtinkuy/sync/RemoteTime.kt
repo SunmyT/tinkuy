@@ -2,7 +2,7 @@ package com.proyecto.myapplicationtinkuy.sync
 
 import com.google.firebase.Timestamp
 
-/** Accept historical epoch seconds, milliseconds or microseconds in the documented range. */
+// Normaliza fechas remotas en segundos, milisegundos, microsegundos o Timestamp.
 internal fun remoteMillis(value: Any?): Long? = when (value) {
     is Timestamp -> value.toDate().time
     is Number -> {

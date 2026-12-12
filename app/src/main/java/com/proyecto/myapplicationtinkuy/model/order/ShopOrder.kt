@@ -1,14 +1,10 @@
 package com.proyecto.myapplicationtinkuy.model.order
 
-import com.proyecto.myapplicationtinkuy.Product
 import com.proyecto.myapplicationtinkuy.sync.SyncStatus
 import java.io.Serializable
 import java.time.LocalDate
 
-/**
- * Estado COMERCIAL del pedido (contrato común del equipo). La UI muestra etiquetas en español
- * (ver OrderModels.kt). Los nombres se guardan tal cual en Room.
- */
+// Define los estados del pedido que se guardan en Room y se muestran en el seguimiento.
 internal enum class OrderStatus {
     PENDING, CONFIRMED, IN_PRODUCTION, SHIPPED, DELIVERED, CANCELED;
 
@@ -22,8 +18,10 @@ internal enum class OrderStatus {
             DELIVERED, CANCELED -> emptySet()
         }
 
+    // Comprueba si el estado siguiente está permitido desde el estado actual.
     fun canTransitionTo(next: OrderStatus): Boolean = next in allowedNext
 
+    // Comprueba si el participante indicado puede realizar el cambio de estado.
     fun canTransitionBy(next: OrderStatus, actor: String, buyer: String, producer: String): Boolean {
         if (!canTransitionTo(next) || actor.isBlank() || actor == "unassigned") return false
         return when (next) {
@@ -41,20 +39,16 @@ internal enum class OrderStatus {
 }
 
 /**
- * Línea del pedido. [productName] y [unitPrice] son una COPIA histórica tomada al comprar:
- * no se recalculan con el catálogo actual. [unitPrice] se expone en soles enteros porque la UI
- * actual trabaja así; en Room se guarda en céntimos (ver OrderMoney.kt).
+ * Guarda el nombre y el precio en céntimos que tenía la línea al confirmar la compra.
  */
 internal data class ShopOrderItem(
-    val product: Product,
     val quantity: Int,
-    val unitPrice: Int = product.unitPrice,
-    val productName: String = product.title,
-    val unitPriceCents: Long = unitPrice.toLong() * 100,
-    val productId: String = product.name,
+    val productName: String,
+    val unitPriceCents: Long,
+    val productId: String,
     val originalUnitPriceCents: Long? = null
 ) : Serializable {
-    val subtotal: Int get() = quantity * unitPrice
+    val subtotal: Int get() = quantity * centsToSoles(unitPriceCents)
     val subtotalCents: Long get() = Math.multiplyExact(quantity.toLong(), unitPriceCents)
 }
 
@@ -100,3 +94,8 @@ internal data class ShopOrder(
     val totalCents: Long get() = Math.addExact(subtotalCents, shippingCents)
     val units: Int get() = items.sumOf { it.quantity }
 }
+
+internal const val MAX_CART_ORDER_LINES = 3
+
+// Separa los identificadores de las líneas guardadas en el origen de un pedido agrupado.
+internal fun String.cartLineIds(): List<String> = split('_')

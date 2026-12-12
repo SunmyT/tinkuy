@@ -32,7 +32,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.proyecto.myapplicationtinkuy.AppIcon
 import com.proyecto.myapplicationtinkuy.Category
-import com.proyecto.myapplicationtinkuy.Product
 import com.proyecto.myapplicationtinkuy.TinkuyIcon
 import com.proyecto.myapplicationtinkuy.model.catalog.CatalogProduct
 import com.proyecto.myapplicationtinkuy.ui.products.ProductUiState
@@ -43,6 +42,7 @@ import com.proyecto.myapplicationtinkuy.ui.theme.Muted
 import com.proyecto.myapplicationtinkuy.ui.theme.TinkuyGreen
 
 @Composable
+// Muestra el campo de búsqueda y permite cambiar o limpiar el texto.
 internal fun Search(
     query: String,
     onQueryChange: (String) -> Unit
@@ -100,6 +100,7 @@ internal fun Search(
 }
 
 @Composable
+// Muestra que la búsqueda no devolvió productos y permite limpiar el filtro.
 internal fun EmptySearch(clearQuery: () -> Unit) {
     Column(
         Modifier
@@ -145,8 +146,8 @@ internal fun EmptySearch(clearQuery: () -> Unit) {
     }
 }
 
-/** Muestra el estado de carga, vacío o error del catálogo; con datos, delega en [content]. */
 @Composable
+// Muestra la carga, el error o el contenido del catálogo según su estado.
 internal fun CatalogStateHost(
     state: ProductUiState,
     onRetry: () -> Unit,
@@ -165,7 +166,7 @@ internal fun CatalogStateHost(
         }
 
         ProductUiState.Empty -> Text(
-            "Todavía no hay productos en el catálogo.",
+            "No hay productos disponibles.",
             Modifier
                 .fillMaxWidth()
                 .padding(vertical = 32.dp),
@@ -194,6 +195,7 @@ internal fun CatalogStateHost(
 }
 
 @Composable
+// Muestra las categorías y comunica cuál selecciona el usuario.
 internal fun CategoryChips(
     category: Category,
     onSelect: (Category) -> Unit,
@@ -244,6 +246,7 @@ internal fun CategoryChips(
 }
 
 @Composable
+// Distribuye las tarjetas de productos en la cuadrícula.
 internal fun Grid(
     products: List<CatalogProduct>,
     openProduct: (CatalogProduct) -> Unit,
@@ -276,6 +279,7 @@ internal fun Grid(
 }
 
 @Composable
+// Agrupa el contenido de la pantalla dentro de una tarjeta.
 private fun Card(
     product: CatalogProduct,
     modifier: Modifier,
@@ -312,7 +316,7 @@ private fun Card(
             )
 
             Text(
-                listOf(product.producer, product.region).filter { it.isNotBlank() }.joinToString(" · "),
+                listOf(product.producer, product.producerLocation).filter { it.isNotBlank() }.joinToString(" · "),
                 color = Muted,
                 fontSize = 12.sp,
                 maxLines = 1,
@@ -331,17 +335,10 @@ private fun Card(
 }
 
 @Composable
-internal fun Thumb(product: Product, modifier: Modifier = Modifier) {
-    Image(painterResource(product.photo), contentDescription = null, modifier = modifier, contentScale = ContentScale.Crop)
-}
-
-@Composable
+// Muestra la foto de un producto en el tamaño solicitado.
 internal fun Thumb(
     product: CatalogProduct,
     modifier: Modifier
 ) {
-    CloudPhoto(product.imagePath, modifier) { placeholder ->
-        val sample = Product.entries.firstOrNull { it.name == product.imagePath }
-        if (sample != null) Thumb(sample, placeholder) else ProductPhotoPlaceholder(placeholder)
-    }
+    CloudPhoto(product.imagePath, modifier, ::ProductPhotoPlaceholder)
 }

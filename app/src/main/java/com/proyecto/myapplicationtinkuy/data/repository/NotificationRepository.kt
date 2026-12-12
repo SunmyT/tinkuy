@@ -27,6 +27,7 @@ internal class NotificationRepository(
     private val orders: OrderRepository
 ) {
     @OptIn(ExperimentalCoroutinesApi::class)
+    // Reúne las notificaciones de la cuenta según esté comprando o produciendo.
     fun observe(uid: String, producerMode: Boolean) = combine(
         quotes.observeRequests(uid),
         proposals.observeByBuyer(uid),

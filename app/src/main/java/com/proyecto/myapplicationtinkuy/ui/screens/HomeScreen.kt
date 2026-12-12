@@ -29,6 +29,7 @@ import com.proyecto.myapplicationtinkuy.ui.components.CatalogStateHost
 import com.proyecto.myapplicationtinkuy.ui.components.HomeGreeting
 import com.proyecto.myapplicationtinkuy.ui.products.ProductUiState
 @Composable
+// Muestra el saludo, la búsqueda, las categorías y los productos destacados.
 internal fun HomeScreen(
     go: (Screen) -> Unit,
     category: Category,
@@ -38,7 +39,8 @@ internal fun HomeScreen(
     openProduct: (CatalogProduct) -> Unit,
     state: ProductUiState,
     onRetry: () -> Unit,
-    profileName: String
+    profileName: String,
+    soldUnits: Map<String, Long> = emptyMap()
 ) = Page(Screen.Home, go) {
     val focus = LocalFocusManager.current
 
@@ -52,7 +54,7 @@ internal fun HomeScreen(
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(top = 22.dp),
+                .padding(top = 38.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -111,8 +113,8 @@ internal fun HomeScreen(
         )
 
         CatalogStateHost(state, onRetry) { items ->
-            val products = remember(items, category, query) {
-                category.filter(items, query)
+            val products = remember(items, category, query, soldUnits) {
+                if (query.isBlank()) category.featured(items, soldUnits) else category.filter(items, query)
             }
 
             if (products.isEmpty()) {

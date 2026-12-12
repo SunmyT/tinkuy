@@ -49,15 +49,19 @@ internal class AuthViewModel @Inject constructor(
         }
     }
 
+    // Guarda los datos ingresados durante el registro para completar el perfil.
     fun saveRegistration(name: String, surname: String, email: String, phone: String) {
         registration = Registration(name.trim(), surname.trim(), email.trim(), phone.trim())
     }
 
+    // Quita los avisos de autenticación que ya se mostraron.
     fun clearMessages() = _state.update { AuthUiState(loading = it.loading) }
 
+    // Inicia sesión con el correo y la contraseña indicados.
     fun login(email: String, password: String) =
         launchAction { repo.login(email, password) }
 
+    // Crea una cuenta con sus datos de registro y las credenciales indicadas.
     fun register(password: String) = launchAction {
         val draft = registration ?: return@launchAction Result.failure(
             IllegalStateException("Vuelve al formulario y completa tus datos.")
@@ -77,11 +81,13 @@ internal class AuthViewModel @Inject constructor(
         if (repo.currentUser?.uid == uid) repo.sendEmailVerification() else Result.success(Unit)
     }
 
+    // Solicita a Firebase el correo para restablecer la contraseña.
     fun resetPassword(email: String) =
         launchAction(onSuccess = { _state.update { it.copy(resetSent = true) } }) {
             repo.sendPasswordReset(email)
         }
 
+    // Solicita que se reenvíe el correo de verificación.
     fun resendVerification() = launchAction(
         onSuccess = {
             _state.update { it.copy(info = "Correo reenviado. Revisa también la carpeta de spam.") }
@@ -93,6 +99,7 @@ internal class AuthViewModel @Inject constructor(
         else Result.success(Unit)
     }
 
+    // Consulta si la cuenta ya completó la verificación del correo.
     fun checkVerified() = launchAction {
         val uid = repo.currentUser?.uid
         persistRegistration()
@@ -104,6 +111,7 @@ internal class AuthViewModel @Inject constructor(
         Result.success(Unit)
     }
 
+    // Cierra la sesión y limpia el estado asociado a la cuenta.
     fun logout() {
         operation?.cancel()
         clearRegistration()
@@ -112,6 +120,7 @@ internal class AuthViewModel @Inject constructor(
         _state.value = AuthUiState()
     }
 
+    // Guarda en Room el perfil del registro si sigue activa la misma cuenta.
     private suspend fun persistRegistration() {
         val draft = registration ?: return
         val uid = registrationUid ?: return
@@ -120,11 +129,13 @@ internal class AuthViewModel @Inject constructor(
         if (registrationUid == uid) clearRegistration()
     }
 
+    // Descarta los datos temporales del registro terminado o cancelado.
     private fun clearRegistration() {
         registration = null
         registrationUid = null
     }
 
+    // Ejecuta una acción de la pantalla y registra su progreso y resultado.
     private fun launchAction(
         onSuccess: () -> Unit = {},
         block: suspend () -> Result<Unit>
@@ -153,6 +164,7 @@ internal class AuthViewModel @Inject constructor(
     }
 
     private data class Registration(val names: String, val surnames: String, val email: String, val phone: String) {
+        // Convierte los datos anotados durante el registro en un perfil de comprador.
         fun toProfile() = BuyerProfile(
             name = "$names $surnames".trim(),
             phone = phone,

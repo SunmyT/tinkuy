@@ -10,6 +10,7 @@ internal class StockAdjustmentsRemote @Inject constructor(
     private val firestore: FirebaseFirestore,
     private val auth: AuthRepository
 ) {
+    // Repone unidades del producto sin aplicar dos veces la misma operación.
     suspend fun replenish(uid: String, productId: String, operationId: String, quantity: Int) {
         require(quantity > 0)
         val product = firestore.collection("products").document(productId)

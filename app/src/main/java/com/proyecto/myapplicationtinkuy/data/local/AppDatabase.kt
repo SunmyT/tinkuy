@@ -50,18 +50,26 @@ import com.proyecto.myapplicationtinkuy.data.local.migration.migrateOrdersToV4
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
+    // Entrega las operaciones de Room que leen y guardan productos.
     abstract fun productDao(): ProductDao
+    // Entrega las operaciones de Room para las categorías del catálogo.
     abstract fun categoryDao(): CategoryDao
+    // Entrega las operaciones de Room que guardan pedidos y sus eventos.
     abstract fun orderDao(): OrderDao
+    // Entrega las operaciones de Room que guardan el carrito y sus líneas.
     abstract fun cartDao(): CartDao
+    // Entrega las consultas y escrituras de las solicitudes de cotización en Room.
     abstract fun quoteDao(): QuoteDao
+    // Entrega las consultas y escrituras de propuestas en Room.
     abstract fun proposalDao(): ProposalDao
+    // Entrega las consultas y escrituras de perfiles y favoritos.
     abstract fun buyerDao(): BuyerDao
 
     companion object {
         @Volatile private var instance: AppDatabase? = null
 
         internal val MIGRATION_1_2 = object : Migration(1, 2) {
+            // Crea las tablas de pedidos y sus líneas con el esquema inicial.
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("""
                     CREATE TABLE IF NOT EXISTS orders (
@@ -89,6 +97,7 @@ abstract class AppDatabase : RoomDatabase() {
         }
 
         internal val MIGRATION_2_3 = object : Migration(2, 3) {
+            // Incorpora carritos, solicitudes y perfiles del comprador.
             override fun migrate(db: SupportSQLiteDatabase) {
                 migrateCartToV3(db)
                 createQuotesTable(db)
@@ -97,54 +106,63 @@ abstract class AppDatabase : RoomDatabase() {
         }
 
         internal val MIGRATION_3_4 = object : Migration(3, 4) {
+            // Convierte los identificadores antiguos de pedidos a UUID.
             override fun migrate(db: SupportSQLiteDatabase) {
                 migrateOrdersToV4(db)
             }
         }
 
         internal val MIGRATION_4_5 = object : Migration(4, 5) {
+            // Actualiza los nombres de los estados de pedidos existentes.
             override fun migrate(db: SupportSQLiteDatabase) {
                 migrateOrderStatusesToV5(db)
             }
         }
 
         internal val MIGRATION_5_6 = object : Migration(5, 6) {
+            // Convierte los importes de los pedidos a céntimos y guarda el nombre del producto.
             override fun migrate(db: SupportSQLiteDatabase) {
                 migrateOrderMoneyToV6(db)
             }
         }
 
         internal val MIGRATION_6_7 = object : Migration(6, 7) {
+            // Separa el origen del pedido de sus datos de comprador y productor.
             override fun migrate(db: SupportSQLiteDatabase) {
                 migrateOrderOriginToV7(db)
             }
         }
 
         internal val MIGRATION_7_8 = object : Migration(7, 8) {
+            // Agrega eventos y estado de sincronización a los pedidos existentes.
             override fun migrate(db: SupportSQLiteDatabase) {
                 migrateOrderEventsToV8(db)
             }
         }
 
         internal val MIGRATION_8_9 = object : Migration(8, 9) {
+            // Agrega las categorías y adapta la tabla de productos al nuevo catálogo.
             override fun migrate(db: SupportSQLiteDatabase) {
                 migrateCatalogToV9(db)
             }
         }
 
         internal val MIGRATION_9_10 = object : Migration(9, 10) {
+            // Actualiza el esquema de productos para conservar los precios en céntimos.
             override fun migrate(db: SupportSQLiteDatabase) {
                 migrateProductContractToV10(db)
             }
         }
 
         internal val MIGRATION_10_11 = object : Migration(10, 11) {
+            // Migra los datos locales de perfiles del comprador.
             override fun migrate(db: SupportSQLiteDatabase) {
                 migrateBuyerProfiles(db)
             }
         }
 
         internal val MIGRATION_11_12 = object : Migration(11, 12) {
+            // Integra el esquema de propuestas, cotizaciones y carritos.
             override fun migrate(db: SupportSQLiteDatabase) {
                 createProposalsTable(db)
                 migrateSunmyToV12(db)
@@ -152,6 +170,7 @@ abstract class AppDatabase : RoomDatabase() {
         }
 
         internal val MIGRATION_4_12 = object : Migration(4, 12) {
+            // Reconoce los dos esquemas antiguos de la versión 4 y los adapta sin perder sus pedidos.
             override fun migrate(db: SupportSQLiteDatabase) {
                 val orders = columnTypes(db, "orders")
                 val lines = columnTypes(db, "order_items")
@@ -179,12 +198,14 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        // Lee los nombres y tipos de las columnas para comprobar la estructura de una tabla.
         private fun columnTypes(db: SupportSQLiteDatabase, table: String): Map<String, String> =
             db.query("PRAGMA table_info($table)").use { rows ->
                 buildMap { while (rows.moveToNext()) put(rows.getString(1), rows.getString(2)) }
             }
 
         internal val MIGRATION_12_13 = object : Migration(12, 13) {
+            // Agrega los datos de sincronización de pedidos y productos e inicializa las fechas del carrito.
             override fun migrate(db: SupportSQLiteDatabase) {
                 migrateProductSyncToV13(db)
                 migrateOrderSyncToV13(db)
@@ -193,6 +214,7 @@ abstract class AppDatabase : RoomDatabase() {
         }
 
         internal val MIGRATION_13_14 = object : Migration(13, 14) {
+            // Reserva espacio para guardar errores de confirmación del carrito y de sus líneas.
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE carts ADD COLUMN checkout_error TEXT")
                 db.execSQL("ALTER TABLE cart_items ADD COLUMN checkout_rejection TEXT")
@@ -200,18 +222,21 @@ abstract class AppDatabase : RoomDatabase() {
         }
 
         internal val MIGRATION_14_15 = object : Migration(14, 15) {
+            // Agrega el campo de condiciones y detalles que escribe el productor en la propuesta.
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE proposals ADD COLUMN details TEXT")
             }
         }
 
         internal val MIGRATION_15_16 = object : Migration(15, 16) {
+            // Agrega el precio original a las propuestas y líneas de pedido para conservar el descuento histórico.
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE proposals ADD COLUMN original_unit_price_cents INTEGER")
                 db.execSQL("ALTER TABLE order_items ADD COLUMN original_unit_price_cents INTEGER")
             }
         }
 
+        // Abre la única instancia de Room y registra las migraciones hasta la versión 16.
         fun get(context: Context): AppDatabase =
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(

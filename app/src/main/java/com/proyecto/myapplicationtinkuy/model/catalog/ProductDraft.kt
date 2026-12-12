@@ -9,11 +9,9 @@ data class ProductDraft(
     val priceCents: Long,
     val stock: Int,
     val unit: String,
-    val imagePath: String = "",
-    val producer: String = "",
-    val region: String = ""
+    val imagePath: String = ""
 ) {
-    /** Mensaje de error para mostrar en el formulario, o null si los datos son válidos. */
+    // Indica qué dato del producto falta o no cumple las condiciones del formulario.
     fun validationError(): String? = when {
         ownerId.isBlank() -> "Falta el productor dueño del producto."
         name.isBlank() -> "El nombre es obligatorio."

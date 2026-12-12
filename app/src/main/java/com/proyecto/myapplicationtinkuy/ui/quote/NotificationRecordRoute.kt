@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 
 @Composable
+// Abre el pedido, la solicitud o la propuesta a la que pertenece una notificación.
 internal fun NotificationRecordRoute(
     screen: Screen,
     id: String,
@@ -156,7 +157,7 @@ internal fun NotificationRecordRoute(
                             runCatching { LocalDate.parse(proposal.validUntil).isBefore(today) }.getOrDefault(false)
                         val rejected = proposal.syncStatus == "CREATE_REJECTED"
                         val canDecide = !producerMode && proposal.producerId != uid && request?.isOpenForProposals == true &&
-                            decision != null && isCurrent && !rejected && proposal.id !in dismissed && decision.product?.name !in dismissed
+                            decision != null && isCurrent && !rejected && proposal.id !in dismissed && decision.productId !in dismissed
 
                         QuoteDetailHeader(
                             "Propuesta #${proposal.id.take(8).uppercase()}", proposal.createdAt,

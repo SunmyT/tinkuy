@@ -2,7 +2,7 @@ plugins {
     alias(libs.plugins.hilt)
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
-    alias(libs.plugins.ksp) // NUEVO (Room)
+    alias(libs.plugins.ksp)
     id("com.google.gms.google-services") apply false
 }
 

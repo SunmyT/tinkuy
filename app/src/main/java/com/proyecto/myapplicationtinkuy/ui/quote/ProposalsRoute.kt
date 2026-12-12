@@ -25,6 +25,7 @@ import com.proyecto.myapplicationtinkuy.ui.components.Header
 import com.proyecto.myapplicationtinkuy.ui.components.Page
 
 @Composable
+// Conecta la pantalla de propuestas con sus datos y operaciones.
 internal fun ProposalsRoute(
     ownerId: String?,
     repositories: MarketplaceRepositories,
@@ -63,7 +64,7 @@ internal fun ProposalsRoute(
     val data = producerData?.getOrNull()
     ProposalsScreen(
         go, state.copy(proposals = state.proposals.filter { !it.proposal.id.startsWith("sample-") && it.proposal.id !in dismissed &&
-            it.product?.name !in dismissed }.takeUnless { producerMode }.orEmpty()), vm::accept, vm::reject,
+            it.productId !in dismissed }.takeUnless { producerMode }.orEmpty()), vm::accept, vm::reject,
         data?.first.orEmpty(), data?.second.orEmpty(), vm::send,
         producerMode, producerData == null, producerData?.isFailure == true, { attempts++ }, back,
         products.associateBy { it.id }, openRecord
@@ -71,6 +72,7 @@ internal fun ProposalsRoute(
 }
 
 @Composable
+// Prepara el ViewModel que gestiona las propuestas de la cuenta.
 internal fun proposalViewModel(
     ownerId: String,
     producerMode: Boolean,
@@ -87,6 +89,7 @@ internal fun proposalViewModel(
 }
 
 @Composable
+// Abre el pedido generado al aceptar una propuesta.
 internal fun OpenCreatedProposalOrder(
     orderId: String?,
     orders: List<ShopOrder>,

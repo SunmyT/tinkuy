@@ -18,6 +18,7 @@ class UserProfileDocumentTest {
     )
 
     @Test
+    // Comprueba que el perfil antiguo conserve la fecha de auditoría y la foto del servidor al guardarse.
     fun legacyProfileKeepsNumericAuditAndServerPhotoWhenSaved() {
         val profile = UserProfileDocument.decode("buyer-a", legacy)
         assertNull(profile.createdAt)
@@ -33,6 +34,22 @@ class UserProfileDocumentTest {
     }
 
     @Test
+    // Comprueba que la ubicación se recupere y que una edición vacía no la borre.
+    fun savedLocationsSurviveReloadAndEmptyEditsDoNotOverwriteThem() {
+        val profile = UserProfileDocument.decode("buyer-a", legacy)
+            .copy(department = "Cusco", province = "Calca", district = "Pisac")
+        val saved = legacy + UserProfileDocument.writeFields(profile, "rosa@example.test", legacy, 1_800_000_001_000L)
+        val reloaded = UserProfileDocument.decode("buyer-a", saved)
+        assertEquals(UserProfileDocument.locationFields(profile), UserProfileDocument.locationFields(reloaded))
+        val emptyEdit = UserProfileDocument.writeFields(
+            profile.copy(department = "", province = "", district = ""), "rosa@example.test", saved, 1_800_000_002_000L
+        )
+        assertTrue(emptyEdit.keys.intersect(setOf("department", "province", "district")).isEmpty())
+        assertEquals("Pisac", UserProfileDocument.decode("buyer-a", saved + emptyEdit).district)
+    }
+
+    @Test
+    // Comprueba que se puedan comparar las fechas de auditoría con distintos formatos.
     fun auditValuesAreComparableAcrossRepresentations() {
         for (value in listOf(1_800_000_000L, 1_800_000_000_000.0, 1_800_000_000_000_000L, Timestamp(1_800_000_000, 0))) {
             assertEquals(1_800_000_000_000_000L, UserProfileDocument.decode("buyer-a", legacy + ("updatedAt" to value)).updatedAt)
@@ -40,6 +57,7 @@ class UserProfileDocumentTest {
     }
 
     @Test
+    // Comprueba que se usen las fechas del servidor al crear un perfil nuevo.
     fun aMissingProfileUsesServerTimestampsOnCreation() {
         val profile = UserProfileDocument.decode("buyer-a", legacy)
         val created = UserProfileDocument.writeFields(profile, "rosa@example.test", null, 1_800_000_001_000L)
@@ -49,6 +67,7 @@ class UserProfileDocumentTest {
     }
 
     @Test(expected = IllegalStateException::class)
+    // Comprueba que se rechacen los datos de perfil que corresponden a otro UID.
     fun foreignUidIsRejected() {
         UserProfileDocument.decode("buyer-b", legacy)
     }

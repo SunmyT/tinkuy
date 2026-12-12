@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 
 @Composable
+// Muestra la imagen predeterminada cuando no hay una foto disponible.
 internal fun Placeholder(
     modifier: Modifier,
     pale: Boolean = false

@@ -2,8 +2,8 @@ package com.proyecto.myapplicationtinkuy.ui.quote
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.proyecto.myapplicationtinkuy.Product
 import com.proyecto.myapplicationtinkuy.model.order.parseSolesToCents
+import com.proyecto.myapplicationtinkuy.model.order.newCommercialId
 import com.proyecto.myapplicationtinkuy.model.quote.Proposal
 import com.proyecto.myapplicationtinkuy.model.quote.MAX_PROPOSAL_CENTS
 import com.proyecto.myapplicationtinkuy.model.quote.ProposalStatus
@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+// Convierte un importe guardado a céntimos para calcular totales sin perder precisión.
 internal fun proposalPriceCents(price: String): Long? =
     parseSolesToCents(price)?.takeIf { it in 1..MAX_PROPOSAL_CENTS }
 
@@ -69,7 +70,7 @@ internal class ProposalViewModel(
                 val quote = quoteByRequest[proposal.requestId]
                 ProposalItem(
                     proposal = proposal,
-                    product = Product.entries.firstOrNull { it.name == quote?.productId },
+                    productId = quote?.productId,
                     title = quote?.title ?: "Producto solicitado",
                     producer = quote?.producer ?: "Productor",
                     quantity = quote?.quantity ?: 0
@@ -83,22 +84,25 @@ internal class ProposalViewModel(
         emit(ProposalUiState(isLoading = false, error = "No pudimos cargar las propuestas."))
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ProposalUiState())
 
+    // Guarda la decisión de aceptar una propuesta vigente.
     fun accept(proposalId: String) {
         createdOrderId.value = null
         decide { acceptAndOrder(userId, proposalId) }
     }
 
+    // Guarda el rechazo de una propuesta que todavía puede decidir el comprador.
     fun reject(proposalId: String) = decide {
         proposals.reject(userId, proposalId)
         null
     }
 
+    // Envía los datos que el productor ingresó en el formulario de propuesta.
     fun send(request: QuoteRequest, priceCents: Long, originalPriceCents: Long, days: String, validUntil: String, details: String) = decide {
         require(priceCents in 1..MAX_PROPOSAL_CENTS) { "Precio inválido" }
         val duration = days.toIntOrNull() ?: error("Plazo inválido")
         val now = System.currentTimeMillis()
         proposals.create(userId, Proposal(
-            UUID.randomUUID().toString(), request.id, request.buyerId, request.producerId,
+            newCommercialId(), request.id, request.buyerId, request.producerId,
             priceCents, Math.multiplyExact(priceCents, request.quantity.toLong()), duration, validUntil.trim(),
             ProposalStatus.PENDING, now, now, details = details.trim().takeIf { it.isNotEmpty() },
             originalUnitPriceCents = originalPriceCents
@@ -106,8 +110,10 @@ internal class ProposalViewModel(
         null
     }
 
+    // Limpia el identificador del pedido recién abierto para evitar navegar dos veces.
     fun consumeCreatedOrder() { createdOrderId.value = null }
 
+    // Aplica la decisión del comprador si la propuesta todavía se puede responder.
     private fun decide(work: suspend () -> String?) {
         if (saving.value) return
         saving.value = true

@@ -22,6 +22,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class ProposalGuardTest {
     @Test
+    // Comprueba que dos respuestas simultáneas no creen propuestas vigentes duplicadas y permite reemplazar una rechazada o vencida.
     fun concurrentLocalWritesAllowOnePendingAndRejectionOrExpiryPermitReplacement() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
@@ -29,6 +30,7 @@ class ProposalGuardTest {
             var today = LocalDate.of(2026, 12, 8)
             val repository = RoomProposalRepository(database.proposalDao(), today = { today },
                 requests = database.quoteDao(), database = database)
+            database.productDao().upsert(Product.Alpaca.toEntity().copy(id = "product", ownerId = "seller"))
             database.quoteDao().insert(QuoteEntity(
                 "buyer", "request", "product", "Chompa", "Productor", 3, "", 1L, producerId = "seller"
             ))

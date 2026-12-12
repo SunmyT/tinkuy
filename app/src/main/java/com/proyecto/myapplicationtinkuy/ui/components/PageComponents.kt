@@ -25,6 +25,7 @@ import com.proyecto.myapplicationtinkuy.ui.theme.AppBackground
 import com.proyecto.myapplicationtinkuy.ui.theme.Ink
 
 @Composable
+// Muestra el título de la pantalla y el botón para volver, cuando corresponde.
 internal fun Header(
     title: String,
     modifier: Modifier = Modifier,
@@ -61,6 +62,7 @@ internal fun Header(
 }
 
 @Composable
+// Prepara el área de contenido y la navegación inferior de una pantalla.
 internal fun Page(
     screen: Screen,
     go: (Screen) -> Unit,

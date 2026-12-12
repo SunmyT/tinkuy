@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.sp
 import com.proyecto.myapplicationtinkuy.ui.auth.AuthUiState
 
 @Composable
+// Muestra el formulario para solicitar un correo de recuperación.
 fun ForgotPasswordScreen(
     state: AuthUiState,
     onBack: () -> Unit,

@@ -6,6 +6,7 @@ import org.junit.Test
 
 class HomeGreetingTest {
     @Test
+    // Comprueba que el saludo cambie a la hora local definida.
     fun selectsGreetingAtTheExactLocalBoundaries() {
         val times = mapOf(
             "00:00" to GreetingPeriod.NIGHT,
@@ -21,6 +22,7 @@ class HomeGreetingTest {
     }
 
     @Test
+    // Comprueba que el saludo muestre únicamente el nombre del perfil actual.
     fun usesOnlyTheNameSuppliedByTheCurrentProfile() {
         assertEquals("¡Buenos días, Ana!", GreetingPeriod.MORNING.message(" Ana "))
         assertEquals("¡Buenas tardes!", GreetingPeriod.AFTERNOON.message("  "))

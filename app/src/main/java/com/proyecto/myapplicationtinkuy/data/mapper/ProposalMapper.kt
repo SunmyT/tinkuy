@@ -5,6 +5,7 @@ import com.proyecto.myapplicationtinkuy.model.quote.Proposal
 import com.proyecto.myapplicationtinkuy.model.quote.ProposalStatus
 import com.proyecto.myapplicationtinkuy.sync.SyncStatus
 
+// Convierte los importes, las condiciones y el estado guardado de una propuesta al modelo de la aplicación.
 internal fun ProposalEntity.toModel() = Proposal(
     id = id,
     requestId = requestId,
@@ -24,6 +25,7 @@ internal fun ProposalEntity.toModel() = Proposal(
     originalUnitPriceCents = originalUnitPriceCents
 )
 
+// Convierte una propuesta en un registro que Room puede guardar.
 internal fun Proposal.toEntity(
     syncStatus: SyncStatus,
     lastSyncError: String? = null

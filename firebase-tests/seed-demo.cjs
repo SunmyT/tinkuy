@@ -3,11 +3,16 @@ const { client } = require('./regularize.cjs')
 const categories = require('./fixtures/categories.json').categories
 
 const project = 'demo-tinkuy-integration'
+// Representa un texto con el tipo requerido por Firestore.
 const str = stringValue => ({ stringValue })
+// Representa un entero con el tipo requerido por Firestore.
 const int = value => ({ integerValue: String(value) })
+// Representa un booleano con el tipo requerido por Firestore.
 const bool = booleanValue => ({ booleanValue })
+// Construye una lista de objetos en el formato tipado de Firestore.
 const maps = (...rows) => ({ arrayValue: { values: rows.map(fields => ({ mapValue: { fields } })) } })
 
+// Prepara las categorías y, si se indican cuentas de prueba, los escenarios comerciales del emulador.
 async function main() {
   const { values: { buyer, producer } } = parseArgs({
     options: { buyer: { type: 'string' }, producer: { type: 'string' } }
@@ -17,6 +22,7 @@ async function main() {
   }
   const db = client(project, true, true)
   const pending = []
+  // Agrega a la siembra del emulador solo los documentos que todavía no existen.
   async function add(collection, rows) {
     const found = new Set((await db.docs(collection)).map(doc => doc.name))
     for (const [key, fields] of Object.entries(rows)) {
@@ -30,6 +36,7 @@ async function main() {
   }])))
   if (buyer) {
     const accounts = await db.accounts()
+    // Busca el UID de una cuenta verificada con el correo indicado en el emulador.
     const uid = email => accounts.find(account => account.email === email && account.emailVerified && !account.disabled)?.localId
     const buyerId = uid(buyer)
     const producerId = uid(producer)

@@ -26,6 +26,7 @@ internal enum class AppIcon {
 }
 
 @Composable
+// Dibuja el icono solicitado y agrega su descripción accesible cuando corresponde.
 internal fun TinkuyIcon(
     icon: AppIcon,
     modifier: Modifier = Modifier,
@@ -51,6 +52,7 @@ internal fun TinkuyIcon(
     }
 }
 
+// Selecciona el dibujo lineal del icono solicitado.
 private fun AppIcon.outline(): Path = Path().apply {
     when (this@outline) {
         AppIcon.Home -> {

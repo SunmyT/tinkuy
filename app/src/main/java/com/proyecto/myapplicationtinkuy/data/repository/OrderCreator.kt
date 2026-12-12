@@ -2,15 +2,8 @@ package com.proyecto.myapplicationtinkuy.data.repository
 
 import com.proyecto.myapplicationtinkuy.model.quote.Proposal
 
-/**
- * Contrato entre el módulo de propuestas/carrito (Sunmy) y el de pedidos (Karlita).
- * La implementación vive en el módulo de pedidos.
- */
+// Conecta una propuesta aceptada con la creación de su pedido.
 internal interface OrderCreator {
-    /**
-     * Debe ser idempotente: si ya existe un pedido con sourceId = proposal.id,
-     * devuelve el id de ese pedido en lugar de crear otro.
-     * @return el id (String) del pedido.
-     */
+    // Recupera el pedido de una propuesta aceptada si ya existe o lo crea una sola vez.
     suspend fun createFromProposal(buyerId: String, proposal: Proposal): String
 }

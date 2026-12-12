@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 @Composable
+// Muestra la foto de perfil o su imagen predeterminada.
 internal fun Avatar(
     modifier: Modifier,
     person: Boolean = true,

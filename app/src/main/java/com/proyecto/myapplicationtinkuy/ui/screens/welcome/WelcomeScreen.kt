@@ -29,6 +29,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
 
 @Composable
+// Muestra las opciones para entrar a una cuenta o registrarse.
 fun WelcomeScreen(
     onLoginClick: () -> Unit,
     onCreateAccountClick: () -> Unit

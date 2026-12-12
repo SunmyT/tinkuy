@@ -53,20 +53,27 @@ class NavigationSmokeTest {
     private lateinit var database: AppDatabase
 
     @Before
+    // Prepara una base de prueba con los datos que necesita la pantalla.
     fun openDatabase() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        runBlocking {
+            database.categoryDao().upsertAll(fixtureCategories())
+            database.productDao().upsertAll(fixtureProducts())
+        }
     }
 
     @After
+    // Cierra la base de prueba y libera sus recursos.
     fun closeDatabase() {
         database.close()
     }
 
     @Test
-    fun searchMatchesNamesAndRegionsAcrossTheCatalog() {
+    // Comprueba que la búsqueda encuentre productos por nombre en todo el catálogo.
+    fun searchMatchesNamesAcrossTheCatalog() {
         enterMarketplace()
-        compose.onNodeWithContentDescription("Buscar productos").performTextInput("ceramica piura")
+        compose.onNodeWithContentDescription("Buscar productos").performTextInput("ceramica chulucanas")
         compose.onNodeWithContentDescription("Buscar productos").performImeAction()
         compose.onNodeWithText("Cerámica de Chulucanas").assertIsDisplayed()
         compose.onNodeWithText("Tejido de Alpaca").assertDoesNotExist()
@@ -84,6 +91,7 @@ class NavigationSmokeTest {
     }
 
     @Test
+    // Comprueba los filtros de estado y la apertura del pedido seleccionado.
     fun ordersFilterByStatusAndShowTheSelectedOrder() {
         runBlocking {
             // Del más antiguo al más reciente: la lista muestra primero el último insertado.
@@ -117,6 +125,7 @@ class NavigationSmokeTest {
     }
 
     @Test
+    // Comprueba que una preferencia de notificaciones permanezca al salir y volver a la pantalla.
     fun notificationPreferenceSurvivesLeavingTheScreen() {
         enterMarketplace()
         compose.onNodeWithContentDescription("Perfil").performClick()
@@ -135,6 +144,7 @@ class NavigationSmokeTest {
     }
 
     @Test
+    // Comprueba que Inicio filtre los productos y abra el detalle del seleccionado.
     fun homeFiltersProductsAndOpensTheSelectedProduct() {
         enterMarketplace()
 
@@ -161,11 +171,10 @@ class NavigationSmokeTest {
     }
 
     @Test
+    // Comprueba que el catálogo permita abrir el producto y su solicitud de cotización.
     fun catalogOpensProductDetailAndQuotation() {
         runBlocking {
-            val repositories = MarketplaceRepositories(database)
-            repositories.products.seedIfEmpty()
-            val alpaca = checkNotNull(database.productDao().getById(Product.Alpaca.name))
+            val alpaca = Product.Alpaca.toEntity()
             database.productDao().upsert(alpaca.copy(ownerId = "producer-test"))
         }
         enterMarketplace()
@@ -189,6 +198,7 @@ class NavigationSmokeTest {
     }
 
     @Test
+    // Comprueba que el productor pueda abrir un producto incompleto sin cerrar la aplicación.
     fun producerCanOpenIncompleteProductWithoutCrashing() {
         val uid = "product-ui-${java.util.UUID.randomUUID()}"
         val authentication = TestAuthRepository(true, true, false)
@@ -215,6 +225,7 @@ class NavigationSmokeTest {
     }
 
     @Test
+    // Comprueba que el acceso desde Perfil abra los datos de la cuenta.
     fun profileOpensAccount() {
         enterMarketplace()
         compose.onNodeWithContentDescription("Perfil").performClick()
@@ -223,6 +234,7 @@ class NavigationSmokeTest {
     }
 
     @Test
+    // Comprueba que Configuración permita abrir Sincronización y Acerca de.
     fun settingsOpensSyncAndAbout() {
         enterMarketplace()
         openSettings()
@@ -235,6 +247,7 @@ class NavigationSmokeTest {
     }
 
     @Test
+    // Comprueba que el registro avance al formulario de contraseña y a la verificación del correo.
     fun registrationOpensPasswordAndVerification() {
         renderApp(signedIn = false)
         completeRegistration()
@@ -250,6 +263,7 @@ class NavigationSmokeTest {
     }
 
     @Test
+    // Comprueba que un registro no escriba un perfil si se inicia otra sesión antes de terminar.
     fun registrationDoesNotWriteProfileAfterTheSessionSwitchesToAnotherUid() {
         renderApp(signedIn = false, switchAfterRegistration = true)
         completeRegistration()
@@ -260,6 +274,7 @@ class NavigationSmokeTest {
     }
 
     @Test
+    // Comprueba que al volver desde un favorito se respete la pantalla de origen.
     fun favoritesReturnToTheirActualOrigin() {
         enterMarketplace()
         compose.onNodeWithContentDescription("Favoritos").performClick()
@@ -272,6 +287,7 @@ class NavigationSmokeTest {
     }
 
     @Test
+    // Comprueba que el seguimiento abierto desde una notificación regrese a la bandeja.
     fun orderFromInboxReturnsToTheInbox() {
         val code = "A0156154"
         runBlocking {
@@ -291,6 +307,7 @@ class NavigationSmokeTest {
     }
 
     @Test
+    // Comprueba que se pueda mostrar y ocultar la contraseña en el inicio de sesión.
     fun loginPasswordVisibilityCanBeToggled() {
         renderApp(signedIn = false)
         compose.onNodeWithText("Iniciar Sesión", ignoreCase = true).performClick()
@@ -300,6 +317,7 @@ class NavigationSmokeTest {
     }
 
     @Test
+    // Comprueba que el saludo y las notificaciones cambien al iniciar sesión con otra cuenta.
     fun homeAndInboxUseOnlyTheCurrentAccount() {
         val uid = "notification-producer-${java.util.UUID.randomUUID()}"
         runBlocking {
@@ -314,7 +332,7 @@ class NavigationSmokeTest {
         val authentication = TestAuthRepository(true, true, false)
         renderApp(signedIn = true, authentication = authentication)
         compose.runOnIdle { authentication.session.value = BUYER.copy(uid = uid) }
-        waitForText("María.")
+        waitForText(", María!", substring = true)
         compose.onNodeWithContentDescription("Perfil").performClick()
         compose.onNodeWithText("Activar modo productor").performScrollTo().performClick()
         compose.onNodeWithText("Confirmar").performClick()
@@ -329,25 +347,25 @@ class NavigationSmokeTest {
         compose.runOnIdle {
             authentication.session.value = AuthUser(OTHER_UID, null, "other@example.test", true)
         }
-        waitForText("Alejandra.")
-        compose.onNodeWithText("María.").assertDoesNotExist()
+        waitForText(", Alejandra!", substring = true)
+        compose.onNodeWithText(", María!", substring = true).assertDoesNotExist()
         compose.onNodeWithContentDescription("Notificaciones").performClick()
         waitForText("Aún no tienes notificaciones.")
         compose.onNodeWithText("Nueva solicitud recibida").assertDoesNotExist()
         compose.runOnIdle { authentication.session.value = BUYER.copy(uid = uid) }
-        waitForText("María.")
+        waitForText(", María!", substring = true)
         compose.onNodeWithContentDescription("Notificaciones").performClick()
         waitForText("Nueva solicitud recibida")
     }
 
     @Test
+    // Comprueba que el formulario tome el precio del catálogo y recalcule el total y el ahorro.
     fun producerFormPrefillsPriceAndRecalculatesTotal() {
         val uid = "quote-form-${java.util.UUID.randomUUID()}"
         val auth = TestAuthRepository(true, true, false)
         auth.session.value = BUYER.copy(uid = uid)
         runBlocking {
-            MarketplaceRepositories(database).products.seedIfEmpty()
-            val product = checkNotNull(database.productDao().getById(Product.Alpaca.name))
+            val product = Product.Alpaca.toEntity()
             database.productDao().upsert(product.copy(ownerId = uid, priceCents = 4500))
             database.quoteDao().insert(com.proyecto.myapplicationtinkuy.data.local.entity.QuoteEntity(
                 "buyer", "quote-test", product.id, product.name, "Productor", 3, "A medida",
@@ -365,10 +383,11 @@ class NavigationSmokeTest {
         compose.onNodeWithText("Total: S/ 135.00").assertExists()
         compose.onNode(hasText("Precio unitario en soles") and hasSetTextAction()).performTextReplacement("40")
         compose.onNodeWithText("Total: S/ 120.00").assertExists()
-        compose.onNodeWithText("Descuento:", substring = true).assertExists()
+        compose.onNodeWithText("Ahorro: S/ 15.00").assertExists()
     }
 
     @Test
+    // Comprueba que editar el nombre lo guarde y actualice el saludo de Inicio.
     fun editedProfilePersistsAndUpdatesHomeGreeting() {
         runBlocking {
             MarketplaceRepositories(database).buyer.saveProfile(BUYER.uid,
@@ -384,11 +403,12 @@ class NavigationSmokeTest {
         compose.onNodeWithText("Guardar cambios").performScrollTo().performClick()
         waitForText("Tus cambios se guardaron en este dispositivo.")
         compose.onNodeWithContentDescription("Inicio").performClick()
-        waitForText("Rosa Quispe.")
+        waitForText(", Rosa Quispe!", substring = true)
         assertEquals("Rosa Quispe", runBlocking { database.buyerDao().findProfile(BUYER.uid)?.name })
     }
 
     @Test
+    // Comprueba que una notificación de propuesta abra el registro con sus condiciones.
     fun proposalNotificationOpensTheRecordWithItsDetails() {
         runBlocking {
             database.proposalDao().insert(com.proyecto.myapplicationtinkuy.data.local.entity.ProposalEntity(
@@ -407,6 +427,7 @@ class NavigationSmokeTest {
     }
 
     @Test
+    // Comprueba que al volver a pedidos aparezcan los confirmados aunque antes se filtraran los pendientes.
     fun reopeningOrdersShowsConfirmedOrdersEvenAfterFilteringPending() {
         runBlocking { seedOrder("A0156154", OrderStatus.CONFIRMED, Product.Sheep) }
         enterMarketplace()
@@ -421,6 +442,7 @@ class NavigationSmokeTest {
         waitForText("Pedido #A0156154")
     }
 
+    // Completa el flujo de registro simulado para comprobar qué pantalla se abre después.
     private fun completeRegistration() {
         compose.onNodeWithText("Crear Cuenta").performClick()
         enterText("Nombres", "María")
@@ -437,18 +459,21 @@ class NavigationSmokeTest {
     }
 
     @Test
+    // Comprueba que una sesión recuperada sin correo verificado abra la verificación.
     fun unverifiedRestoredSessionOpensVerification() {
         renderApp(signedIn = true, verified = false)
         waitForText("Verifica tu correo")
         compose.onNodeWithText("Productos destacados").assertDoesNotExist()
     }
 
+    // Abre Tinkuy con la sesión simulada que necesita el escenario de prueba.
     private fun enterMarketplace() {
         renderApp(signedIn = true)
         waitForText("Tejido de Alpaca")
         compose.onNodeWithText("Productos destacados").assertIsDisplayed()
     }
 
+    // Abre Tinkuy con la sesión simulada que necesita el escenario de prueba.
     private fun renderApp(
         signedIn: Boolean,
         verified: Boolean = true,
@@ -466,17 +491,19 @@ class NavigationSmokeTest {
         }
     }
 
-    private fun waitForText(text: String) {
+    // Espera a que aparezca el texto solicitado en la interfaz de prueba.
+    private fun waitForText(text: String, substring: Boolean = false) {
         compose.waitUntil(timeoutMillis = 10_000) {
-            compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithText(text, substring = substring).fetchSemanticsNodes().isNotEmpty()
         }
     }
 
+    // Escribe un valor en el campo identificado por su etiqueta.
     private fun enterText(label: String, value: String) {
         compose.onNode(hasText(label) and hasSetTextAction()).performTextInput(value)
     }
 
-    /** El código visible del pedido es id.take(8).uppercase(); el resto del UUID de prueba es relleno. */
+    // Guarda un pedido de prueba con el estado solicitado para probar su presentación.
     private suspend fun seedOrder(code: String, status: OrderStatus, product: Product) {
         val id = code.lowercase() + "-0000-4000-8000-000000000000"
         database.orderDao().insertOrder(
@@ -488,6 +515,7 @@ class NavigationSmokeTest {
         database.orderDao().insertItems(listOf(OrderItemEntity(id, 0, product.name, 1, product.title, product.unitPrice * 100L)))
     }
 
+    // Abre la configuración como parte del escenario de navegación.
     private fun openSettings() {
         compose.onNodeWithContentDescription("Perfil").performClick()
         compose.onNodeWithText("Configuración").performScrollTo().performClick()
@@ -501,11 +529,13 @@ class NavigationSmokeTest {
         override val session = kotlinx.coroutines.flow.MutableStateFlow(BUYER.copy(emailVerified = verified).takeIf { signedIn })
         override val currentUser: AuthUser? get() = session.value
 
+        // Simula un inicio de sesión para comprobar la navegación sin usar una cuenta real.
         override suspend fun login(email: String, password: String): Result<Unit> {
             session.value = BUYER.copy(email = email)
             return Result.success(Unit)
         }
 
+        // Simula el registro y permite probar qué ocurre si la sesión cambia antes de guardar el perfil.
         override suspend fun register(name: String, surname: String, email: String, password: String): Result<String> {
             session.value = if (switchAfterRegistration) {
                 AuthUser(OTHER_UID, "Otra cuenta", "other@example.test", true)
@@ -515,12 +545,16 @@ class NavigationSmokeTest {
             return Result.success(BUYER.uid)
         }
 
+        // Simula el envío del correo de recuperación en la prueba de navegación.
         override suspend fun sendPasswordReset(email: String) = Result.success(Unit)
 
+        // Simula el envío del correo de verificación en la prueba de registro.
         override suspend fun sendEmailVerification() = Result.success(Unit)
 
+        // Devuelve si la sesión simulada tiene el correo verificado.
         override suspend fun isEmailVerified() = currentUser?.emailVerified == true
 
+        // Simula el cierre de la sesión durante la prueba de navegación.
         override fun logout() {
             session.value = null
         }

@@ -6,6 +6,7 @@ const { collection, deleteDoc, doc, getDoc, getDocs, serverTimestamp, setDoc, up
 let env;
 const projectId = "demo-tinkuy-profile";
 
+// Prepara un entorno aislado con las reglas que se van a comprobar.
 before(async () => {
     env = await initializeTestEnvironment({
         projectId,
@@ -13,10 +14,12 @@ before(async () => {
     });
 });
 
+// Cierra el entorno de prueba y libera los recursos del emulador.
 after(async () => {
     await env?.cleanup();
 });
 
+// Comprueba que los campos de un perfil solo se puedan gestionar desde su propia cuenta.
 test("only the owner can manage the allowed profile fields", async () => {
     const alice = env.authenticatedContext("alice", { email: "alice@example.test" }).firestore();
     const bob = env.authenticatedContext("bob", { email: "bob@example.test" }).firestore();
@@ -45,6 +48,7 @@ test("only the owner can manage the allowed profile fields", async () => {
     await assertFails(deleteDoc(own));
 });
 
+// Comprueba que las reglas iniciales mantengan cerradas las rutas comerciales.
 test("commercial paths stay closed pending the team contract", async () => {
     const alice = env.authenticatedContext("alice", { email: "alice@example.test" }).firestore();
     const bob = env.authenticatedContext("bob", { email: "bob@example.test" }).firestore();

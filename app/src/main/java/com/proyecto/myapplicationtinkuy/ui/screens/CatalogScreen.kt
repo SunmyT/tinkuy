@@ -43,6 +43,7 @@ import com.proyecto.myapplicationtinkuy.ui.components.CatalogStateHost
 import com.proyecto.myapplicationtinkuy.ui.products.ProductUiState
 import com.proyecto.myapplicationtinkuy.filter
 @Composable
+// Muestra el catálogo con búsqueda y filtros por categoría.
 internal fun CatalogScreen(
     go: (Screen) -> Unit,
     category: Category,
@@ -100,6 +101,7 @@ internal fun CatalogScreen(
 }
 
 @Composable
+// Muestra una fila del catálogo con los datos de un producto.
 private fun CatalogRow(
     product: CatalogProduct,
     open: () -> Unit
@@ -136,7 +138,7 @@ private fun CatalogRow(
             )
 
             Text(
-                listOf(product.producer, product.region).filter { it.isNotBlank() }.joinToString(" · "),
+                listOf(product.producer, product.producerLocation).filter { it.isNotBlank() }.joinToString(" · "),
                 color = Muted,
                 fontSize = 13.sp
             )

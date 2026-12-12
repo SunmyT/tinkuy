@@ -24,6 +24,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
+// Descarga una imagen de Cloudinary o muestra el recurso predeterminado si no está disponible.
 internal fun CloudPhoto(url: String?, modifier: Modifier, placeholder: @Composable (Modifier) -> Unit) {
     if (BuildConfig.FIREBASE_EMULATORS) {
         placeholder(modifier)
@@ -32,6 +33,7 @@ internal fun CloudPhoto(url: String?, modifier: Modifier, placeholder: @Composab
     val bitmap by produceState<ImageBitmap?>(null, url) {
         value = null
         val parsed = url?.let(Uri::parse)
+        // Solo descarga fotos de Cloudinary por HTTPS. En los demás casos mantiene la imagen predeterminada.
         if (parsed?.scheme != "https" || parsed.host != "res.cloudinary.com") return@produceState
         value = withContext(Dispatchers.IO) {
             try {
@@ -59,6 +61,7 @@ internal fun CloudPhoto(url: String?, modifier: Modifier, placeholder: @Composab
 }
 
 @Composable
+// Muestra la imagen predeterminada cuando no hay una foto disponible.
 internal fun ProductPhotoPlaceholder(modifier: Modifier) {
     Box(modifier.background(AppBackground), contentAlignment = Alignment.Center) {
         TinkuyIcon(AppIcon.Photo, tint = Muted, contentDescription = "Sin foto del producto")

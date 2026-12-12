@@ -56,6 +56,7 @@ import com.proyecto.myapplicationtinkuy.ui.theme.Muted
 import com.proyecto.myapplicationtinkuy.ui.theme.TinkuyGreen
 
 @Composable
+// Muestra el estado del pedido, sus eventos y las acciones disponibles para el participante.
 internal fun TrackingScreen(
     order: ShopOrder,
     go: (Screen) -> Unit,
@@ -66,6 +67,7 @@ internal fun TrackingScreen(
     changeError: String? = null,
     producerView: Boolean = false,
     products: List<CatalogProduct> = emptyList(),
+    reviews: com.proyecto.myapplicationtinkuy.data.remote.OrderReviewsRemote? = null,
     onTransition: (OrderStatus) -> Unit = {}
 ) = Page(Screen.Tracking, go) {
     val actions = actorId?.takeIf { order.syncStatus == SyncStatus.SYNCED }?.let { actor ->
@@ -85,7 +87,7 @@ internal fun TrackingScreen(
             OrderSection {
                 TrackingTitle("Estado del pedido")
                 OrderTimeline(order.status, events, order.syncStatus)
-                if (order.status == OrderStatus.DELIVERED) {
+                if (order.status == OrderStatus.DELIVERED && order.syncStatus in setOf(SyncStatus.SYNCED, SyncStatus.REMOTE_HISTORY)) {
                     Text(
                         if (producerView) "¡Entregaste el pedido correctamente!"
                         else "¡Tu pedido se entregó correctamente!",
@@ -97,6 +99,11 @@ internal fun TrackingScreen(
                 eventsError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
             TrackingSummary(order, producerView, products)
+            if (reviews != null && !producerView && actorId == order.buyerId && order.producerId != "unassigned" &&
+                order.status == OrderStatus.DELIVERED && order.syncStatus in setOf(SyncStatus.SYNCED, SyncStatus.REMOTE_HISTORY)
+            ) {
+                com.proyecto.myapplicationtinkuy.ui.components.OrderReviewActions(order, reviews, products)
+            }
             changeError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
             actions.filter { it != OrderStatus.CANCELED }.forEach { next ->
@@ -157,6 +164,7 @@ internal fun TrackingScreen(
 }
 
 @Composable
+// Muestra el encabezado del seguimiento con la referencia y el estado del pedido.
 private fun TrackingHeader(order: ShopOrder, producerView: Boolean) = OrderSection {
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
         Surface(
@@ -202,6 +210,7 @@ private fun TrackingHeader(order: ShopOrder, producerView: Boolean) = OrderSecti
 }
 
 @Composable
+// Muestra las líneas, los descuentos y el total histórico del pedido.
 private fun TrackingSummary(order: ShopOrder, producerView: Boolean, products: List<CatalogProduct>) = OrderSection {
     TrackingTitle("Resumen del pedido")
     val proposalLine = order.items.singleOrNull()?.takeIf {
@@ -240,6 +249,7 @@ private fun TrackingSummary(order: ShopOrder, producerView: Boolean, products: L
 }
 
 @Composable
+// Presenta el título de un bloque del seguimiento.
 private fun TrackingTitle(title: String) {
     Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium,
         fontWeight = FontWeight.SemiBold)

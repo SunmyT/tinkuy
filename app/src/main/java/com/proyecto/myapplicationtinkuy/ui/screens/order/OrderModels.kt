@@ -53,8 +53,10 @@ internal enum class OrderFilter(val label: String, val statuses: Set<OrderStatus
     Delivered("Entregados", setOf(OrderStatus.DELIVERED));
 
     // Los cancelados solo aparecen en "Todos".
+    // Comprueba si el estado del pedido pertenece al filtro seleccionado.
     fun matches(status: OrderStatus): Boolean = statuses == null || status in statuses
 }
 
+// Escoge el texto de unidades según la cantidad indicada.
 internal fun Int.quantityLabel(): String =
     if (this == 1) "1 unidad" else "$this unidades"

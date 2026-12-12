@@ -22,6 +22,7 @@ class OrderMigrationTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
     @Test
+    // Comprueba que los pedidos mantengan sus líneas y su orden de presentación al migrar a UUID.
     fun existingOrdersKeepTheirItemsDataAndDisplayOrderWithUuidIds() {
         val name = "order-v3-" + UUID.randomUUID() + ".db"
         try {
@@ -69,6 +70,7 @@ class OrderMigrationTest {
     }
 
     @Test
+    // Comprueba que los estados antiguos se traduzcan a los estados que usa el código actual.
     fun oldStatusNamesBecomeTheTeamContractNames() {
         val name = "order-v3-" + UUID.randomUUID() + ".db"
         try {
@@ -89,6 +91,7 @@ class OrderMigrationTest {
     }
 
     @Test
+    // Comprueba que la migración guarde el nombre del producto y convierta los importes a céntimos.
     fun linesGetAHistoricalNameAndPricesAndShippingBecomeCents() {
         val name = "order-v3-" + UUID.randomUUID() + ".db"
         try {
@@ -130,6 +133,7 @@ class OrderMigrationTest {
     }
 
     @Test
+    // Comprueba cómo se conservan el comprador, el productor y el origen al migrar pedidos antiguos.
     fun ordersGetBuyerProducerAndSourceFromTheOldColumns() {
         val name = "order-v3-" + UUID.randomUUID() + ".db"
         try {
@@ -162,6 +166,7 @@ class OrderMigrationTest {
     }
 
     @Test
+    // Comprueba que los pedidos migrados reciban un primer evento y queden pendientes de sincronización.
     fun existingOrdersGetAnInitialEventAndPendingCreateSync() {
         val name = "order-v3-" + UUID.randomUUID() + ".db"
         try {
@@ -203,6 +208,7 @@ class OrderMigrationTest {
     }
 
     @Test
+    // Compara las tablas migradas con las que Room crea en una instalación nueva.
     fun migratedTablesMatchTheOnesRoomCreatesFromTheEntities() {
         val legacyName = "order-v3-" + UUID.randomUUID() + ".db"
         val freshName = "order-fresh-" + UUID.randomUUID() + ".db"
@@ -216,6 +222,8 @@ class OrderMigrationTest {
                 migrateOrderOriginToV7(migrated)
                 migrateOrderEventsToV8(migrated)
                 com.proyecto.myapplicationtinkuy.data.local.migration.migrateOrderSyncToV13(migrated)
+                com.proyecto.myapplicationtinkuy.data.local.migration.createProposalsTable(migrated)
+                AppDatabase.MIGRATION_15_16.migrate(migrated)
                 for (table in listOf("orders", "order_items", "order_events")) {
                     assertEquals("Columnas de $table", describeColumns(expected, table), describeColumns(migrated, table))
                     assertEquals("Índices de $table", describeIndices(expected, table), describeIndices(migrated, table))
@@ -230,6 +238,7 @@ class OrderMigrationTest {
     }
 
     @Test
+    // Comprueba que ambos esquemas de la versión 4 conserven carritos, cotizaciones y pedidos al actualizarse.
     fun upgradesBothVersionFourSchemasWithoutLosingCartQuotesOrOrders() {
         for (sunmy in listOf(false, true)) {
             val name = "integrated-v4-${UUID.randomUUID()}.db"
@@ -249,7 +258,8 @@ class OrderMigrationTest {
                     legacy.version = 4
                 }
                 val room = Room.databaseBuilder(context, AppDatabase::class.java, name)
-                    .addMigrations(AppDatabase.MIGRATION_4_12, AppDatabase.MIGRATION_12_13)
+                    .addMigrations(AppDatabase.MIGRATION_4_12, AppDatabase.MIGRATION_12_13,
+                        AppDatabase.MIGRATION_13_14, AppDatabase.MIGRATION_14_15, AppDatabase.MIGRATION_15_16)
                     .build()
                 try {
                         val db = room.openHelper.writableDatabase
@@ -281,9 +291,10 @@ class OrderMigrationTest {
         }
     }
 
-    /** Base mínima con el esquema de pedidos de la versión 3 y datos de ejemplo. */
+    // Prepara una base con el esquema antiguo y los registros necesarios para probar la migración.
     private fun openLegacyDatabase(name: String): SupportSQLiteDatabase {
         val callback = object : SupportSQLiteOpenHelper.Callback(3) {
+            // Inicializa el componente cuando Android lo crea.
             override fun onCreate(db: SupportSQLiteDatabase) {
                 db.execSQL("""
                     CREATE TABLE products (
@@ -316,12 +327,14 @@ class OrderMigrationTest {
                 db.execSQL("INSERT INTO order_items VALUES (156154, 0, 'Sheep', 1, 69)")
             }
 
+            // Únicamente actualiza la estructura que necesita el caso para representar la versión antigua.
             override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
         }
         val config = SupportSQLiteOpenHelper.Configuration.builder(context).name(name).callback(callback).build()
         return FrameworkSQLiteOpenHelperFactory().create(config).writableDatabase
     }
 
+    // Devuelve las columnas y tipos de la tabla para compararlos con el esquema esperado.
     private fun describeColumns(db: SupportSQLiteDatabase, table: String): List<String> =
         db.query("PRAGMA table_info($table)").use { c ->
             buildList {
@@ -331,6 +344,7 @@ class OrderMigrationTest {
             }.sorted()
         }
 
+    // Devuelve los índices de la tabla para comparar el esquema antiguo y el actualizado.
     private fun describeIndices(db: SupportSQLiteDatabase, table: String): List<String> =
         db.query("PRAGMA index_list($table)").use { c ->
             val rows = buildList {
@@ -346,6 +360,7 @@ class OrderMigrationTest {
             }.sorted()
         }
 
+    // Devuelve las claves foráneas que usa la tabla para comprobar sus relaciones.
     private fun describeForeignKeys(db: SupportSQLiteDatabase, table: String): List<String> =
         db.query("PRAGMA foreign_key_list($table)").use { c ->
             buildList {

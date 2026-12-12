@@ -2,15 +2,8 @@ package com.proyecto.myapplicationtinkuy.data.local.migration
 
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-/**
- * Migración 6 -> 7 de pedidos. Paso 4: el pedido guarda quién compra, a quién se compra y de dónde nace.
- *  - owner_id pasa a buyer_id;
- *  - request_id pasa a source_id y se agrega source_type (CART o PROPOSAL);
- *  - se agrega producer_id. Los pedidos existentes no tienen productor conocido: "unassigned".
- *
- * Las solicitudes que empiezan por "sample-proposal:" venían de una propuesta aceptada; el resto, del carrito.
- * Se recrean las tablas (en vez de ALTER TABLE) para que queden idénticas a las Entity de Room.
- */
+// Separa el comprador y el origen del pedido.
+// Distingue los pedidos de carrito de los que nacieron de una propuesta y deja sin asignar el productor desconocido.
 internal fun migrateOrderOriginToV7(db: SupportSQLiteDatabase) {
     db.execSQL("CREATE TABLE orders_stage AS SELECT * FROM orders ORDER BY rowid")
     db.execSQL("CREATE TABLE order_items_stage AS SELECT * FROM order_items")
@@ -18,7 +11,6 @@ internal fun migrateOrderOriginToV7(db: SupportSQLiteDatabase) {
     db.execSQL("DROP TABLE order_items")
     db.execSQL("DROP TABLE orders")
 
-    // Deben coincidir exactamente con las Entity de OrderEntity.kt.
     db.execSQL("""
         CREATE TABLE orders (
             id TEXT NOT NULL PRIMARY KEY,

@@ -2,6 +2,7 @@ package com.proyecto.myapplicationtinkuy.data.local
 
 import androidx.sqlite.db.SupportSQLiteDatabase
 
+// Crea las tablas locales de perfiles, favoritos y preferencias del comprador.
 internal fun createBuyerTables(db: SupportSQLiteDatabase) {
     db.execSQL("""
         CREATE TABLE IF NOT EXISTS buyer_profiles (

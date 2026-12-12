@@ -17,6 +17,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class ProposalDetailsMigrationTest {
     @Test
+    // Comprueba que la base instalada se abra en la versión 16 de Room.
     fun installedDatabaseOpensAtVersion16() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val database = AppDatabase.get(context)
@@ -37,6 +38,7 @@ class ProposalDetailsMigrationTest {
     }
 
     @Test
+    // Comprueba que actualizar desde Room 14 preserve las propuestas existentes y admita las nuevas.
     fun upgradesRoom14AndPreservesOldAndNewProposals() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val name = "proposal-migration-${UUID.randomUUID()}.db"
@@ -72,6 +74,7 @@ class ProposalDetailsMigrationTest {
     }
 
     @Test
+    // Comprueba que la migración desde Room 15 conserve los precios de propuestas y pedidos.
     fun upgradesRoom15WithoutChangingExistingProposalOrOrderPrices() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val name = "historical-prices-${UUID.randomUUID()}.db"
@@ -110,6 +113,7 @@ class ProposalDetailsMigrationTest {
         }
     }
 
+    // Recrea la versión anterior de una tabla para comprobar su migración.
     private fun restorePreviousTable(db: SupportSQLiteDatabase, table: String) {
         val definitions = db.query("SELECT sql FROM sqlite_master WHERE tbl_name = ? AND sql IS NOT NULL ORDER BY type DESC",
             arrayOf(table)).use { cursor ->

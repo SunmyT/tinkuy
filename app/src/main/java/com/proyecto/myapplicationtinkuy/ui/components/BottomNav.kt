@@ -26,6 +26,7 @@ import com.proyecto.myapplicationtinkuy.TinkuyIcon
 import com.proyecto.myapplicationtinkuy.ui.theme.*
 
 @Composable
+// Muestra la barra inferior y permite cambiar de sección.
 internal fun BottomNav(
     screen: Screen,
     go: (Screen) -> Unit

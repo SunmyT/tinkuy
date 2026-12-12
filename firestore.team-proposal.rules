@@ -1,24 +1,29 @@
 rules_version = '2';
-// Propuesta para revisión del equipo. firebase.json sigue apuntando a firestore.rules.
+// Borrador histórico de reglas. El despliegue actual usa firestore.proposals.rules.
 service cloud.firestore {
   match /databases/{database}/documents {
+    // Comprueba que la solicitud tenga una cuenta autenticada.
     function signedIn() {
       return request.auth != null;
     }
 
+    // Comprueba que el UID de la solicitud coincida con el del propietario.
     function owns(uid) {
       return signedIn() && request.auth.uid == uid;
     }
 
+    // Autoriza la consulta solo al comprador o al productor asociado al registro.
     function participant(data) {
       return signedIn() && (request.auth.uid == data.get('buyerId', '')
         || request.auth.uid == data.get('producerId', ''));
     }
 
+    // Comprueba que una edición conserve los campos protegidos.
     function unchanged(fields) {
       return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
     }
 
+    // Valida el formato y el intervalo de la fecha guardada para auditoría.
     function validAuditTime(value) {
       return (value is timestamp && value == request.time)
         || ((value is int || value is float)
@@ -27,6 +32,7 @@ service cloud.firestore {
             || (value >= 946684800000000 && value <= 4102444800000000)));
     }
 
+    // Valida que el perfil tenga los datos requeridos y pertenezca a la cuenta autenticada.
     function validProfile(uid) {
       let profile = request.resource.data;
       return profile.keys().hasAll(['uid', 'names', 'surnames', 'email', 'phone', 'updatedAt'])
@@ -64,7 +70,6 @@ service cloud.firestore {
       allow create: if signedIn() && request.resource.data.ownerId == request.auth.uid;
       allow update: if signedIn() && resource.data.ownerId == request.auth.uid
         && unchanged(['id', 'ownerId']);
-      // Se conserva el acceso descrito mientras se acuerda la política de baja.
       allow delete: if signedIn() && resource.data.ownerId == request.auth.uid;
     }
 
@@ -87,7 +92,6 @@ service cloud.firestore {
       allow create: if signedIn() && request.resource.data.buyerId == request.auth.uid;
       allow update: if participant(resource.data)
         && unchanged(['id', 'buyerId', 'producerId', 'sourceType', 'sourceId', 'requestId']);
-      // Cualquier contrato remoto para los eventos requiere revisión propia.
     }
 
     match /{document=**} {

@@ -2,16 +2,8 @@ package com.proyecto.myapplicationtinkuy.data.local.migration
 
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-/**
- * Migración 7 -> 8 de pedidos. Paso 5:
- *  - orders gana sync_status (estado técnico de sincronización, separado del estado comercial);
- *    los pedidos existentes nunca estuvieron en Firestore, así que quedan PENDING_CREATE;
- *  - nueva tabla order_events con el historial de cambios de estado. Cada pedido existente recibe un
- *    evento inicial (from_status NULL) con su estado actual, hecho por el comprador, porque el historial
- *    anterior no se guardaba.
- *
- * Se recrea orders (en vez de ALTER TABLE ADD COLUMN) para que quede idéntica a la Entity de Room.
- */
+// Agrega a cada pedido antiguo un evento inicial y lo deja pendiente de sincronización.
+// Usa el estado guardado porque ese esquema todavía no registraba cambios anteriores.
 internal fun migrateOrderEventsToV8(db: SupportSQLiteDatabase) {
     db.execSQL("CREATE TABLE orders_stage AS SELECT * FROM orders ORDER BY rowid")
     db.execSQL("CREATE TABLE order_items_stage AS SELECT * FROM order_items")
@@ -19,7 +11,6 @@ internal fun migrateOrderEventsToV8(db: SupportSQLiteDatabase) {
     db.execSQL("DROP TABLE order_items")
     db.execSQL("DROP TABLE orders")
 
-    // Deben coincidir exactamente con las Entity de OrderEntity.kt.
     db.execSQL("""
         CREATE TABLE orders (
             id TEXT NOT NULL PRIMARY KEY,

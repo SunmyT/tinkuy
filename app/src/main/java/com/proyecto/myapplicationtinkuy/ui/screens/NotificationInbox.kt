@@ -48,6 +48,7 @@ private data class InboxItem(
 )
 
 @Composable
+// Muestra las notificaciones comerciales de la cuenta actual.
 internal fun NotificationInbox(
     uid: String,
     producerMode: Boolean,
@@ -104,6 +105,7 @@ internal fun NotificationInbox(
     }
 }
 
+// Reúne las notificaciones que pertenecen a la cuenta y al modo activo.
 private fun NotificationFeed.entries(productNames: Map<String, String>): List<InboxItem> = buildList {
     requests.forEach { request ->
         add(InboxItem(

@@ -7,19 +7,28 @@ const seed = require('./fixtures/categories.json').categories
 
 const production = 'tinkuy-cb3e2'
 const demo = 'demo-tinkuy-integration'
+// Representa un texto con el tipo requerido por Firestore.
 const string = stringValue => ({ stringValue })
+// Representa un entero con el tipo requerido por Firestore.
 const integer = value => ({ integerValue: String(value) })
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
+// Extrae el identificador final de un documento de Firestore.
 const id = doc => doc.name.split('/').at(-1)
+// Obtiene un campo del documento cuando está presente.
 const field = (doc, key) => doc?.fields?.[key]
+// Representa un texto con el tipo requerido por Firestore.
 const str = (doc, key) => field(doc, key)?.stringValue
+// Comprueba que el valor de texto no exceda el límite de longitud.
 const bounded = (value, max) => typeof value === 'string' && [...value].length <= max
+// Comprueba que el campo represente un entero del rango permitido.
 const intIn = (value, min, max) => /^-?\d+$/.test(value?.integerValue ?? '') &&
   Number(value.integerValue) >= min && Number(value.integerValue) <= max
+// Valida una fecha de Firestore o una fecha numérica histórica.
 const validTime = value => Number.isFinite(Date.parse(value?.timestampValue)) ||
   [[946684800, 4102444800], [946684800000, 4102444800000],
     [946684800000000, 4102444800000000]].some(([min, max]) => intIn(value, min, max))
 
+// Prepara el cliente de lectura o escritura con los controles del entorno indicado.
 function client(project, emulator, writing) {
   if (emulator ? project !== demo : project !== production) throw new Error('Proyecto incorrecto')
   const host = process.env.FIRESTORE_EMULATOR_HOST
@@ -35,12 +44,14 @@ function client(project, emulator, writing) {
     headers['x-goog-user-project'] = project
   }
   const path = `projects/${project}/databases/(default)/documents`
+  // Envía la petición a la API configurada y devuelve su respuesta.
   async function request(url, body) {
     const response = await fetch(url, { headers, redirect: 'error', signal: AbortSignal.timeout(30000),
       ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}) })
     if (!response.ok) throw new Error(`API HTTP ${response.status} (${url.includes('identitytoolkit') ? 'Auth' : 'Firestore'})`)
     return response.json()
   }
+  // Recorre las páginas de la colección o consulta para recuperar todos los resultados.
   async function pages(url, list, size) {
     const rows = []
     let pageToken
@@ -55,10 +66,21 @@ function client(project, emulator, writing) {
   }
   return {
     path,
+    // Lista los documentos de la colección indicada.
     docs: collection => pages(`${target}/v1/${path}/${collection}`, 'documents', { pageSize: '100' }),
+    // Recupera las líneas de carritos mediante una consulta de grupo de colecciones.
+    cartItems: async () => {
+      const result = await request(`${target}/v1/${path}:runQuery`, { structuredQuery: {
+        from: [{ collectionId: 'cartItems', allDescendants: true }],
+        select: { fields: [{ fieldPath: 'productId' }] }
+      } })
+      return result.flatMap(row => row.document ? [row.document] : [])
+    },
+    // Lista las cuentas del entorno que se está revisando.
     accounts: () => pages(emulator
       ? `http://127.0.0.1:${authPort()}/identitytoolkit.googleapis.com/v1/projects/${project}/accounts:batchGet`
       : `https://identitytoolkit.googleapis.com/v1/projects/${project}/accounts:batchGet`, 'users', { maxResults: '100' }),
+    // Envía al servidor las escrituras que deben aplicarse juntas.
     commit: writes => {
       if (!writing) throw new Error('Este modo no admite escrituras')
       return request(`${target}/v1/${path}:commit`, { writes })
@@ -66,12 +88,14 @@ function client(project, emulator, writing) {
   }
 }
 
+// Comprueba que el puerto configurado para Authentication corresponda al emulador local.
 function authPort() {
   const host = process.env.FIREBASE_AUTH_EMULATOR_HOST
   if (!/^127\.0\.0\.1:\d{1,5}$/.test(host ?? '')) throw new Error('Auth Emulator debe estar en loopback')
   return host.split(':')[1]
 }
 
+// Revisa los documentos y calcula qué cambios se pueden proponer sin alterar el inventario.
 async function inspect(db, timestamp) {
   const [categories, users, products, requests, proposals, orders, accounts] = await Promise.all([
     ...['categories', 'users', 'products', 'quoteRequests', 'proposals', 'orders'].map(db.docs), db.accounts()
@@ -83,6 +107,7 @@ async function inspect(db, timestamp) {
   const report = []
   const epoch = integer(Date.parse(timestamp))
   const stamp = { timestampValue: timestamp }
+  // Agrega al informe solo los campos cuyo valor realmente cambiaría.
   function change(alias, doc, patch) {
     const changes = Object.fromEntries(Object.entries(patch).filter(([key, value]) => !isDeepStrictEqual(field(doc, key), value)))
     if (!Object.keys(changes).length) return
@@ -159,6 +184,7 @@ async function inspect(db, timestamp) {
     quoteRequests: requests.length, proposals: proposals.length, orders: orders.length } }
 }
 
+// Guarda un registro de los cambios o un respaldo en el archivo solicitado.
 function journal(file, object) {
   const handle = openSync(file, 'wx', 0o600)
   try {
@@ -169,6 +195,7 @@ function journal(file, object) {
   }
 }
 
+// Comprueba que el respaldo se guarde en una ubicación aceptada.
 function protectedPath(path) {
   const file = resolve(realpathSync(dirname(resolve(path))), resolve(path).split(/[\\/]/).at(-1))
   const fromRepo = relative(realpathSync(resolve(__dirname, '..')), file)
@@ -176,10 +203,12 @@ function protectedPath(path) {
   return file
 }
 
+// Construye una escritura con su máscara y precondición cuando corresponden.
 function write(doc, fields, mask, updateTime) {
   return { update: { name: doc.name, fields }, updateMask: { fieldPaths: mask }, currentDocument: { updateTime } }
 }
 
+// Genera el informe y, si se solicita, aplica o restaura cambios de catálogo con respaldo.
 async function main() {
   const { values: opts } = parseArgs({ options: {
     project: { type: 'string' }, emulator: { type: 'boolean' }, mode: { type: 'string', default: 'dry-run' },

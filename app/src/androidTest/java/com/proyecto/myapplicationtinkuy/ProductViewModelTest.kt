@@ -5,8 +5,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.proyecto.myapplicationtinkuy.data.local.AppDatabase
 import com.proyecto.myapplicationtinkuy.data.local.entity.ProductEntity
-import com.proyecto.myapplicationtinkuy.data.mapper.seedCategories
-import com.proyecto.myapplicationtinkuy.data.mapper.seedProducts
 import com.proyecto.myapplicationtinkuy.data.mapper.toCatalogCategory
 import com.proyecto.myapplicationtinkuy.data.repository.ProductRepository
 import com.proyecto.myapplicationtinkuy.data.repository.ProductRepositoryImpl
@@ -29,20 +27,24 @@ import org.junit.runner.RunWith
 class ProductViewModelTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
+    // Espera a que el catálogo termine de cargar para comprobar su estado.
     private suspend fun ProductViewModel.settled(): ProductUiState =
         withTimeout(5_000) { uiState.first { it !is ProductUiState.Loading } }
 
     @Test
-    fun theCatalogLoadsFromRoomAndSeedsCategoriesAndProducts() = runBlocking {
+    // Comprueba que el catálogo muestre solo productos publicados y categorías oficiales.
+    fun theCatalogReadsOnlyPublishedProductsAndOfficialCategories() = runBlocking {
         val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         try {
             val repository = ProductRepositoryImpl(database.productDao(), database.categoryDao())
+            database.categoryDao().upsertAll(fixtureCategories())
+            database.productDao().upsertAll(fixtureProducts())
             val state = ProductViewModel(repository).settled()
 
             assertTrue(state is ProductUiState.Content)
             assertEquals(Product.entries.size, (state as ProductUiState.Content).products.size)
             assertEquals(
-                seedCategories().map { it.toCatalogCategory() }.sortedBy { it.name },
+                fixtureCategories().map { it.toCatalogCategory() }.sortedBy { it.name },
                 repository.observeCategories().first()
             )
         } finally {
@@ -51,36 +53,45 @@ class ProductViewModelTest {
     }
 
     @Test
+    // Comprueba que el ViewModel distinga un catálogo vacío de un error al cargar.
     fun anEmptyCatalogIsReportedAsEmpty() = runBlocking {
         val state = ProductViewModel(FakeProductRepository(items = emptyList())).settled()
         assertEquals(ProductUiState.Empty, state)
     }
 
     @Test
+    // Comprueba que un fallo al cargar se pueda recuperar mediante un reintento.
     fun aFailureShowsAnErrorAndRetryRecovers() = runBlocking {
-        val repository = FakeProductRepository(seedFails = true)
+        val repository = FakeProductRepository(loadFails = true)
         val viewModel = ProductViewModel(repository)
         assertTrue(viewModel.settled() is ProductUiState.Error)
 
-        repository.seedFails = false
+        repository.loadFails = false
         viewModel.retry()
         val recovered = withTimeout(5_000) { viewModel.uiState.first { it is ProductUiState.Content } }
         assertEquals(Product.entries.size, (recovered as ProductUiState.Content).products.size)
     }
 
     private class FakeProductRepository(
-        var seedFails: Boolean = false,
-        private val items: List<ProductEntity> = seedProducts()
+        var loadFails: Boolean = false,
+        private val items: List<ProductEntity> = fixtureProducts()
     ) : ProductRepository {
+        // Observa los registros de la tabla local correspondiente.
         override fun observeAll(): Flow<List<ProductEntity>> = flowOf(items)
-        override fun observeActive(): Flow<List<ProductEntity>> = flowOf(items.filter { it.isActive })
-        override fun observeCategories(): Flow<List<CatalogCategory>> = flowOf(emptyList())
-        override suspend fun getById(id: String): ProductEntity? = items.firstOrNull { it.id == id }
-        override suspend fun seedIfEmpty() {
-            if (seedFails) error("fallo simulado")
+        // Observa los productos activos en Room.
+        override fun observeActive(): Flow<List<ProductEntity>> = kotlinx.coroutines.flow.flow {
+            if (loadFails) error("fallo simulado")
+            emit(items.filter { it.isActive })
         }
+        // Observa las categorías que usa el catálogo para clasificar los productos.
+        override fun observeCategories(): Flow<List<CatalogCategory>> = flowOf(emptyList())
+        // Busca localmente el registro que corresponde a ese identificador.
+        override suspend fun getById(id: String): ProductEntity? = items.firstOrNull { it.id == id }
+        // Guarda un pedido a partir de las líneas seleccionadas para la compra.
         override suspend fun create(draft: ProductDraft): String = error("no se usa")
+        // Edita el registro existente con los cambios recibidos.
         override suspend fun update(id: String, draft: ProductDraft) = error("no se usa")
+        // Cambia la visibilidad del producto sin modificar su stock.
         override suspend fun setActive(id: String, ownerId: String, active: Boolean) = error("no se usa")
     }
 }

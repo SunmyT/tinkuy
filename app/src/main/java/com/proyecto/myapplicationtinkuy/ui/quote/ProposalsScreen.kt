@@ -63,6 +63,7 @@ import com.proyecto.myapplicationtinkuy.ui.components.commerceDate
 import com.proyecto.myapplicationtinkuy.ui.components.PriceDifference
 import com.proyecto.myapplicationtinkuy.ui.components.OriginalPrice
 
+// Devuelve la etiqueta en español de un estado de propuesta.
 internal fun proposalStatusLabel(status: ProposalStatus): String = when (status) {
     ProposalStatus.PENDING -> "Pendiente"
     ProposalStatus.ACCEPTED -> "Aceptada"
@@ -71,6 +72,7 @@ internal fun proposalStatusLabel(status: ProposalStatus): String = when (status)
     ProposalStatus.REPLACED -> "Reemplazada"
 }
 
+// Devuelve la etiqueta en español del estado de la cotización.
 internal fun requestStatusLabel(status: QuoteRequestStatus): String = when (status) {
     QuoteRequestStatus.PENDING -> "Pendiente"
     QuoteRequestStatus.PROPOSED -> "Con propuesta"
@@ -83,6 +85,7 @@ internal val QuoteRequest.isOpenForProposals: Boolean
     get() = status == QuoteRequestStatus.PENDING || status == QuoteRequestStatus.PROPOSED
 
 @Composable
+// Muestra las propuestas y solicitudes que corresponden al modo de la cuenta.
 internal fun ProposalsScreen(
     go: (Screen) -> Unit,
     state: ProposalUiState,
@@ -168,6 +171,7 @@ internal fun ProposalsScreen(
         state.proposals.forEach { item ->
             ProposalCard(
                 item = item,
+                product = products[item.productId]?.takeIf { it.ownerId == item.proposal.producerId },
                 enabled = enabled,
                 open = { openRecord(Screen.NotificationProposal, item.proposal.id) },
                 accept = { onAccept(item.proposal.id) },
@@ -192,6 +196,7 @@ internal fun ProposalsScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+// Muestra el formulario del productor para calcular y enviar una propuesta.
 internal fun PrepareProposalDialog(
     request: QuoteRequest,
     product: CatalogProduct?,
@@ -272,7 +277,9 @@ internal fun PrepareProposalDialog(
             initialSelectedDateMillis = (date ?: today).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
             selectableDates = remember(earliest) {
                 object : SelectableDates {
+                    // Comprueba si la fecha se puede elegir como vigencia de la propuesta.
                     override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis >= earliest
+                    // Comprueba si el año está dentro del rango del selector de fechas.
                     override fun isSelectableYear(year: Int) = year >= today.year
                 }
             }
@@ -292,6 +299,7 @@ internal fun PrepareProposalDialog(
 }
 
 @Composable
+// Muestra los datos de la propuesta seleccionada.
 private fun ProposalDetails(proposal: Proposal) {
     proposal.details?.takeIf { it.isNotBlank() }?.let {
         Text("Detalles de la propuesta", style = MaterialTheme.typography.labelLarge)
@@ -300,6 +308,7 @@ private fun ProposalDetails(proposal: Proposal) {
 }
 
 @Composable
+// Muestra los importes y la comparación de precios de una propuesta.
 private fun ProposalPrices(proposal: Proposal, quantity: Int?) {
     val unit = proposal.unitPriceCents
     val comparison = proposal.priceComparison(quantity)
@@ -311,6 +320,7 @@ private fun ProposalPrices(proposal: Proposal, quantity: Int?) {
 }
 
 @Composable
+// Resume la cantidad, el precio y las condiciones de la propuesta.
 private fun ProposalSummary(proposal: Proposal, request: QuoteRequest?) {
     ProposalPrices(proposal, request?.quantity)
     request?.let { Text("Cantidad: ${it.quantity}") }
@@ -328,8 +338,10 @@ private fun ProposalSummary(proposal: Proposal, request: QuoteRequest?) {
 }
 
 @Composable
+// Muestra una propuesta y las acciones disponibles para la cuenta.
 private fun ProposalCard(
     item: ProposalItem,
+    product: CatalogProduct?,
     enabled: Boolean,
     open: () -> Unit,
     accept: () -> Unit,
@@ -337,7 +349,9 @@ private fun ProposalCard(
 ) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            item.product?.let { Thumb(it, Modifier.size(69.dp).clip(RoundedCornerShape(12.dp))) }
+            val thumbnail = Modifier.size(69.dp).clip(RoundedCornerShape(12.dp))
+            if (product != null) Thumb(product, thumbnail)
+            else com.proyecto.myapplicationtinkuy.ui.components.ProductPhotoPlaceholder(thumbnail)
             Column(Modifier.weight(1f)) {
                 Text(item.title, fontSize = 17.sp)
                 Text(item.producer, color = Muted, fontSize = 12.sp)
@@ -351,6 +365,7 @@ private fun ProposalCard(
 }
 
 @Composable
+// Muestra las acciones para aceptar o rechazar una propuesta vigente.
 private fun ProposalDecisionButtons(
     enabled: Boolean,
     accept: () -> Unit,

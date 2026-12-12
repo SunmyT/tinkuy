@@ -9,6 +9,7 @@ import org.junit.Test
 
 class BuyerProfileMapperTest {
     @Test
+    // Comprueba que se conserven el nombre anterior y la ubicación sin deducir un apellido.
     fun preservesLegacyNameAndLocationWithoutGuessingSurnames() {
         val profile = BuyerProfile("Rosa Quispe", district = "Pisac")
         val row = profile.toEntity("firebase-uid")
@@ -18,6 +19,7 @@ class BuyerProfileMapperTest {
     }
 
     @Test
+    // Comprueba que los datos usados al registrar la cuenta se conserven al convertir el perfil.
     fun preservesRegistrationFields() {
         val profile = BuyerProfile(
             name = "Rosa Quispe",

@@ -52,6 +52,7 @@ import com.proyecto.myapplicationtinkuy.ui.theme.Muted
 import com.proyecto.myapplicationtinkuy.ui.theme.TinkuyGreen
 
 @Composable
+// Muestra el carrito, su total y la acción para confirmar la compra.
 internal fun CartScreen(
     go: (Screen) -> Unit,
     snapshot: CartSnapshot,
@@ -85,7 +86,7 @@ internal fun CartScreen(
                     stock = snapshot.available[item.productId] ?: 0,
                     enabled = !isSaving && !pending,
                     pending = pending,
-                    rejected = item.productId in snapshot.rejectedProducts,
+                    rejection = snapshot.rejectionByProduct[item.productId],
                     decrease = { changeQuantity(item.productId, -1) },
                     increase = { changeQuantity(item.productId, 1) },
                     remove = { changeQuantity(item.productId, -item.quantity) }
@@ -103,8 +104,11 @@ internal fun CartScreen(
                 verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 if (snapshot.blockedProducerGroups > 0) {
                     Text(
-                        if (confirmable) "Solo se enviarán los pedidos compatibles; los demás productos seguirán en el carrito."
-                        else "Cada pedido debe contener una sola línea por productor. Tus productos seguirán en el carrito.",
+                        if (snapshot.oversizedProducerGroups > 0) {
+                            "Máximo ${com.proyecto.myapplicationtinkuy.model.order.MAX_CART_ORDER_LINES} productos distintos por productor en cada pedido. Los grupos que superan el máximo permanecerán en el carrito."
+                        } else {
+                            "Los grupos pendientes o con problemas de stock o precio permanecerán en el carrito."
+                        },
                         color = Muted, style = MaterialTheme.typography.bodySmall
                     )
                 }
@@ -132,6 +136,7 @@ internal fun CartScreen(
 }
 
 @Composable
+// Muestra el estado vacío del carrito y permite regresar al catálogo.
 internal fun EmptyCartScreen(go: (Screen) -> Unit, back: () -> Unit) = Page(Screen.Cart, go) {
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         Header("Mi carrito", back = back)
@@ -151,18 +156,20 @@ internal fun EmptyCartScreen(go: (Screen) -> Unit, back: () -> Unit) = Page(Scre
             shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = TinkuyGreen)) {
             Text("Explorar catálogo")
         }
+        androidx.compose.material3.TextButton(onClick = { go(Screen.Orders) }) { Text("Ver mis pedidos") }
         Spacer(Modifier.weight(1f))
     }
 }
 
 @Composable
+// Muestra una línea del carrito con su foto, importe y controles de cantidad.
 private fun CartProductCard(
     item: ShopOrderItem,
     product: CatalogProduct?,
     stock: Int,
     enabled: Boolean,
     pending: Boolean,
-    rejected: Boolean,
+    rejection: String?,
     decrease: () -> Unit,
     increase: () -> Unit,
     remove: () -> Unit
@@ -180,15 +187,18 @@ private fun CartProductCard(
                         fontWeight = FontWeight.SemiBold)
                     Text(product?.producer?.takeIf(String::isNotBlank) ?: "Productor no disponible",
                         color = Muted, style = MaterialTheme.typography.bodySmall)
-                    Text("${formatCents(item.unitPriceCents)} por unidad", color = TinkuyGreen,
+                    val unit = product?.unit.orEmpty()
+                    val price = if (item.unitPriceCents > 0) formatCents(item.unitPriceCents) +
+                        if (unit.isBlank()) "" else " por $unit" else "Precio no disponible"
+                    Text(price, color = TinkuyGreen,
                         style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                     Text("Stock disponible: $stock", color = Muted, style = MaterialTheme.typography.bodySmall)
                     when {
-                        pending -> Text("Eliminación pendiente de sincronizar", color = Muted,
+                        pending -> Text("Compra pendiente de confirmación del servidor", color = Muted,
                             style = MaterialTheme.typography.bodySmall)
                         item.quantity > stock -> Text("Stock insuficiente para confirmar", color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodySmall)
-                        rejected -> Text("Compra rechazada. Ajusta esta línea para volver a incluirla.",
+                        rejection != null -> Text("Compra rechazada. $rejection Ajusta la línea para reintentar.",
                             color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     }
                 }
@@ -206,7 +216,7 @@ private fun CartProductCard(
                     QuantityButton("+", enabled && item.quantity < stock, "Aumentar cantidad", increase)
                 }
                 val subtotal = Math.multiplyExact(item.quantity.toLong(), item.unitPriceCents)
-                Text("Subtotal ${formatCents(subtotal)}", color = Ink,
+                Text(if (subtotal > 0) "Subtotal " + formatCents(subtotal) else "Subtotal no disponible", color = Ink,
                     style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
             }
         }
@@ -214,6 +224,7 @@ private fun CartProductCard(
 }
 
 @Composable
+// Muestra un botón para aumentar o reducir la cantidad de un producto.
 private fun QuantityButton(label: String, enabled: Boolean, description: String, action: () -> Unit) {
     Button(onClick = action, enabled = enabled, modifier = Modifier.size(38.dp),
         shape = CircleShape, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),

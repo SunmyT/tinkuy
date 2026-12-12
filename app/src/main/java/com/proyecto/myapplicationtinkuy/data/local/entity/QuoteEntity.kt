@@ -25,6 +25,7 @@ data class QuoteEntity(
     @ColumnInfo(name = "sync_status", defaultValue = "'PENDING_CREATE'") val syncStatus: String = "PENDING_CREATE"
 )
 
+// Crea la tabla local que guarda las solicitudes de cotización.
 internal fun createQuotesTable(db: SupportSQLiteDatabase) {
     db.execSQL(
         """

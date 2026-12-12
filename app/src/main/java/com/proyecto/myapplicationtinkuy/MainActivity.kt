@@ -20,6 +20,7 @@ import com.proyecto.myapplicationtinkuy.ui.theme.MyApplicationTinkuyTheme
 class MainActivity : ComponentActivity() {
     @Inject internal lateinit var repositories: MarketplaceRepositories
 
+    // Inicializa el componente cuando Android lo crea.
     override fun onCreate(savedInstanceState: Bundle?) {
         setTheme(R.style.Theme_MyApplicationTinkuy)
         super.onCreate(savedInstanceState)

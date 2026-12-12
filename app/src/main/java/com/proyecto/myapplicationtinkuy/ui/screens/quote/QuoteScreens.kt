@@ -1,6 +1,7 @@
 package com.proyecto.myapplicationtinkuy.ui.screens.quote
 
 import com.proyecto.myapplicationtinkuy.model.catalog.CatalogProduct
+import com.proyecto.myapplicationtinkuy.model.order.newCommercialId
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -60,9 +61,9 @@ import com.proyecto.myapplicationtinkuy.ui.theme.TinkuyGreen
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.UUID
 
 @Composable
+// Muestra el formulario para solicitar una cotización de un producto.
 internal fun QuoteScreen(
     product: CatalogProduct,
     go: (Screen) -> Unit,
@@ -73,7 +74,7 @@ internal fun QuoteScreen(
 ) = Page(Screen.Quote, go) {
     var quantityText by rememberSaveable(product.id) { mutableStateOf("1") }
     var note by rememberSaveable(product.id) { mutableStateOf("") }
-    var requestId by rememberSaveable(product.id) { mutableStateOf(UUID.randomUUID().toString()) }
+    var requestId by rememberSaveable(product.id) { mutableStateOf(newCommercialId()) }
     var attempted by rememberSaveable(product.id) { mutableStateOf(false) }
     val quantity = quantityText.trim().toIntOrNull()?.takeIf { it > 0 }
     val exceedsStock = quantity != null && quantity > product.stock
@@ -93,7 +94,7 @@ internal fun QuoteScreen(
                 Thumb(product, Modifier.size(70.dp).clip(RoundedCornerShape(10.dp)))
                 Column {
                     Text(product.name, style = MaterialTheme.typography.titleMedium, color = Ink)
-                    Text(listOf(product.producer, product.region).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = Muted)
+                    Text(listOf(product.producer, product.producerLocation).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = Muted)
                     Text("Stock disponible: ${product.stock}", style = MaterialTheme.typography.bodySmall, color = Muted)
                 }
             }
@@ -103,7 +104,7 @@ internal fun QuoteScreen(
                 onValueChange = { value ->
                     if (value != quantityText) {
                         quantityText = value
-                        requestId = UUID.randomUUID().toString()
+                        requestId = newCommercialId()
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),
@@ -127,7 +128,7 @@ internal fun QuoteScreen(
                 onValueChange = { value ->
                     if (value != note && value.length <= MAX_QUOTE_NOTE_LENGTH) {
                         note = value
-                        requestId = UUID.randomUUID().toString()
+                        requestId = newCommercialId()
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),
@@ -160,6 +161,7 @@ internal fun QuoteScreen(
 }
 
 @Composable
+// Muestra el resultado de guardar la solicitud y el acceso a las cotizaciones.
 internal fun QuoteSavedScreen(go: (Screen) -> Unit, back: () -> Unit, quote: ShopQuote?) = Page(Screen.QuoteDone, go, bottom = false) {
     Column(Modifier.fillMaxSize()) {
         Header("Cotización", back = back)
@@ -216,6 +218,7 @@ internal fun QuoteSavedScreen(go: (Screen) -> Unit, back: () -> Unit, quote: Sho
 }
 
 @Composable
+// Muestra las solicitudes guardadas y permite abrir sus detalles.
 internal fun QuoteRequestsScreen(
     go: (Screen) -> Unit,
     quotes: List<ShopQuote>,
@@ -240,6 +243,7 @@ internal fun QuoteRequestsScreen(
     }
 }
 
+// Indica si la solicitud está guardada localmente o sincronizada.
 private fun quoteStorageLabel(quote: ShopQuote): String = when {
     quote.syncStatus == "CREATE_REJECTED_STOCK" -> "Rechazada: stock insuficiente"
     quote.syncStatus == "CREATE_REJECTED" -> "Rechazada por Firebase"
@@ -249,6 +253,7 @@ private fun quoteStorageLabel(quote: ShopQuote): String = when {
 }
 
 @Composable
+// Muestra una solicitud de cotización guardada en la cuenta.
 private fun QuoteCard(quote: ShopQuote, onOpen: () -> Unit) {
     val date = remember(quote.createdAtMillis) {
         DateFormat.getDateInstance(DateFormat.MEDIUM, Locale.forLanguageTag("es-PE"))

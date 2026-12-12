@@ -13,31 +13,30 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.proyecto.myapplicationtinkuy.Product.Alpaca
 import com.proyecto.myapplicationtinkuy.Screen
 import com.proyecto.myapplicationtinkuy.TinkuyIcon
 import com.proyecto.myapplicationtinkuy.AppIcon
 import com.proyecto.myapplicationtinkuy.ui.components.Grid
 import com.proyecto.myapplicationtinkuy.ui.components.Page
-import com.proyecto.myapplicationtinkuy.ui.components.Placeholder
-import com.proyecto.myapplicationtinkuy.ui.components.Tabs
 import com.proyecto.myapplicationtinkuy.ui.theme.Ink
 import com.proyecto.myapplicationtinkuy.ui.theme.Muted
-import androidx.compose.foundation.Image
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
-import com.proyecto.myapplicationtinkuy.ProducerImages
+import com.proyecto.myapplicationtinkuy.ProducerPhoto
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
 
 @Composable
+// Muestra el perfil público, su catálogo y las opiniones sobre la atención.
 internal fun ProducerScreen(
-    product: CatalogProduct,
+    producerId: String,
+    product: CatalogProduct?,
+    producerProfile: com.proyecto.myapplicationtinkuy.data.remote.PublicProducer?,
     go: (Screen) -> Unit,
     openProduct: (CatalogProduct) -> Unit,
     products: List<CatalogProduct>,
-    back: () -> Unit
+    back: () -> Unit,
+    reviews: com.proyecto.myapplicationtinkuy.data.remote.OrderReviewsRemote? = null
 ) {
+    val name = producerProfile?.name.orEmpty().ifBlank { product?.producer.orEmpty().ifBlank { "Productor" } }
     Page(Screen.Producer, go) {
         Column(
             Modifier
@@ -62,55 +61,31 @@ internal fun ProducerScreen(
                 Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Image(
-                    painter = painterResource(
-                        id = ProducerImages.defaultImage
-                    ),
-                    contentDescription = "Foto de ${product.producer}",
-                    modifier = Modifier
-                        .size(100.dp)
-                        .clip(CircleShape),
-                    contentScale = ContentScale.Crop
-                )
+                ProducerPhoto(name, producerProfile, Modifier.size(100.dp).clip(CircleShape))
 
-                Text(product.producer, fontSize = 23.sp)
-                Text(product.region, fontSize = 11.sp, color = Muted)
+                Text(name, fontSize = 23.sp)
+                producerProfile?.district?.let { Text(it, fontSize = 11.sp, color = Muted) }
 
-                if (!product.hasIdentifiedOwner) {
-                Row {
-                    Text("4.0", fontSize = 22.sp)
-                    Text(" | ", fontSize = 22.sp)
-                    Text(
-                        "★★★★★",
-                        color = Color(0xFFFFC526),
-                        fontSize = 18.sp
-                    )
-                }
-
-                Text("Valoración de muestra", color = Muted, fontSize = 14.sp)
-                }
                 Spacer(Modifier.height(17.dp))
 
-                if (!product.hasIdentifiedOwner && product.producer == Alpaca.producer) {
-                    Text(
-                        "Asociación de 18 mujeres tejedoras que preservan técnicas ancestrales y trabajan con fibra natural de alpaca.",
-                        Modifier.padding(horizontal = 24.dp),
-                        textAlign = TextAlign.Center,
-                        color = Color(0xFF595959),
-                        fontSize = 13.sp
-                    )
-                }
             }
 
             Spacer(Modifier.height(19.dp))
 
             Text("Productos", Modifier.padding(horizontal = 18.dp), fontSize = 16.sp)
 
-            Grid(
-                products.filter { it.ownerId == product.ownerId && (product.hasIdentifiedOwner || it.producer == product.producer) },
-                openProduct,
-                Modifier.padding(18.dp)
-            )
+            val published = com.proyecto.myapplicationtinkuy.publicProducerProducts(producerId, products)
+            if (published.isEmpty()) {
+                Text("Este productor aún no tiene productos publicados.", Modifier.padding(18.dp), color = Muted)
+            } else {
+                Grid(published, openProduct, Modifier.padding(18.dp))
+            }
+            if (reviews != null) {
+                com.proyecto.myapplicationtinkuy.ui.components.PublicReviews(
+                    reviews, com.proyecto.myapplicationtinkuy.data.remote.ReviewTarget(producerId),
+                    Modifier.padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 24.dp)
+                )
+            }
         }
     }
 }

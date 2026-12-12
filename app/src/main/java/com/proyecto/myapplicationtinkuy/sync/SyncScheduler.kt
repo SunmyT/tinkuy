@@ -17,6 +17,7 @@ internal class SyncScheduler @Inject constructor(@param:ApplicationContext priva
     private val network = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
     private val manager get() = WorkManager.getInstance(context)
 
+    // Programa una actualización para la cuenta que tiene cambios locales.
     fun enqueue(uid: String) {
         val request = OneTimeWorkRequestBuilder<SyncWorker>()
             .setConstraints(network)
@@ -25,6 +26,7 @@ internal class SyncScheduler @Inject constructor(@param:ApplicationContext priva
         manager.enqueueUniqueWork("account-sync:$uid", ExistingWorkPolicy.APPEND_OR_REPLACE, request)
     }
 
+    // Reanuda la sincronización de la cuenta al recuperar la sesión.
     fun resume(uid: String) {
         val recovery = PeriodicWorkRequestBuilder<SyncWorker>(15, TimeUnit.MINUTES)
             .setConstraints(network)
@@ -34,6 +36,7 @@ internal class SyncScheduler @Inject constructor(@param:ApplicationContext priva
         enqueue(uid)
     }
 
+    // Detiene el trabajo de recuperación cuando ya no hay una cuenta activa.
     fun stopRecovery() {
         manager.cancelUniqueWork(PERIODIC)
     }

@@ -1,12 +1,11 @@
 package com.proyecto.myapplicationtinkuy.ui.quote
 
-import com.proyecto.myapplicationtinkuy.Product
 import com.proyecto.myapplicationtinkuy.model.quote.Proposal
 
 /** Propuesta + datos de su solicitud, listos para mostrar. */
 internal data class ProposalItem(
     val proposal: Proposal,
-    val product: Product?,   // solo para la foto; null si no se encuentra
+    val productId: String?,
     val title: String,
     val producer: String,
     val quantity: Int

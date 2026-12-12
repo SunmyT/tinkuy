@@ -15,6 +15,7 @@ import com.proyecto.myapplicationtinkuy.ui.theme.Muted
 import com.proyecto.myapplicationtinkuy.ui.theme.TinkuyGreen
 
 @Composable
+// Muestra el precio original cuando se conserva en el registro.
 internal fun OriginalPrice(cents: Long, strikeThrough: Boolean) {
     Text(
         "Precio original: ${formatCents(cents)}",
@@ -25,6 +26,7 @@ internal fun OriginalPrice(cents: Long, strikeThrough: Boolean) {
 }
 
 @Composable
+// Muestra el ahorro o incremento de una propuesta respecto del precio original.
 internal fun PriceDifference(comparison: PriceComparison, showSavings: Boolean = true) {
     when {
         comparison.differenceCents > 0 -> {

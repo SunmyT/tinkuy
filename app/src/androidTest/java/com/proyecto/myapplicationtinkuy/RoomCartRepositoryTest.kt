@@ -1,7 +1,6 @@
 package com.proyecto.myapplicationtinkuy
 
 import androidx.room.Room
-import com.proyecto.myapplicationtinkuy.data.mapper.toEntity
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.proyecto.myapplicationtinkuy.data.local.AppDatabase
@@ -29,13 +28,14 @@ class RoomCartRepositoryTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
     @Test
+    // Comprueba que una compra rechazada libere solo su línea sin cambiar el stock.
     fun rejectedPurchaseUnlocksOnlyItsLineAndKeepsInventory() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         try {
             val buyer = "buyer-regression"
             val producer = "producer-regression"
             val first = Product.Alpaca.toEntity().copy(ownerId = producer, stock = 15)
-            val second = Product.Coffee.toEntity().copy(ownerId = producer, stock = 8)
+            val second = Product.Coffee.toEntity().copy(ownerId = "independent-producer", stock = 8)
             db.productDao().upsertAll(listOf(first, second))
             val cart = RoomCartRepository(db)
             cart.changeQuantity(buyer, first.id, 15)
@@ -77,6 +77,7 @@ class RoomCartRepositoryTest {
     }
 
     @Test
+    // Comprueba que el propietario pueda reactivar un producto sin modificar sus unidades.
     fun ownerCanReactivateWithoutChangingStock() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         try {
@@ -95,6 +96,7 @@ class RoomCartRepositoryTest {
     }
 
     @Test
+    // Comprueba que cada cuenta conserve su carrito y que las líneas sigan allí hasta confirmar la compra.
     fun savedCartIsIsolatedAndRetainedUntilConfirmation() = runBlocking {
         val name = "cart-" + UUID.randomUUID() + ".db"
         try {
@@ -133,7 +135,7 @@ class RoomCartRepositoryTest {
                 val cart = RoomCartRepository(database)
                 assertEquals(2, cart.observeByOwner("buyer-a").first().items.single().quantity)
                 assertEquals(savedOrderId, cart.checkout("buyer-a", adjustedCheckoutId).id)
-                assertEquals(Product.Alpaca, cart.observeByOwner("buyer-a").first().items.single().product)
+                assertEquals(Product.Alpaca.name, cart.observeByOwner("buyer-a").first().items.single().productId)
                 assertEquals(1, RoomOrderRepository(database).observeByOwner("buyer-a").first().size)
             }
         } finally {
@@ -143,11 +145,12 @@ class RoomCartRepositoryTest {
     }
 
     @Test
+    // Comprueba que el carrito use el catálogo guardado y conserve la referencia de la foto de Cloudinary.
     fun commercialCartDoesNotSeedOrExposeWireframeProductsAndKeepsCloudPhotoMetadata() = runBlocking {
         val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         try {
             val products = ProductRepositoryImpl(database.productDao(), database.categoryDao())
-            products.seedIfEmpty()
+            assertTrue(products.observeActive().first().isEmpty())
             assertEquals(0, database.productDao().count())
 
             val buyer = "cart-photo-buyer"
@@ -170,7 +173,7 @@ class RoomCartRepositoryTest {
             val snapshot = cart.observeByOwner(buyer).first()
             assertEquals(setOf(real.id), snapshot.items.map { it.productId }.toSet())
             assertEquals(photoUrl, snapshot.productDetails.getValue(real.id).imagePath)
-            assertEquals("Productora Andina", snapshot.productDetails.getValue(real.id).producer)
+            assertEquals("", snapshot.productDetails.getValue(real.id).producer)
             assertEquals(2L * real.priceCents, snapshot.cart?.totalCents)
 
             cart.changeQuantity(buyer, real.id, -1)
@@ -186,7 +189,8 @@ class RoomCartRepositoryTest {
     }
 
     @Test
-    fun checkoutLeavesUnsupportedProducerGroupsIntactAndRetriesStable() = runBlocking {
+    // Comprueba que se cree un solo pedido por productor y que un reintento devuelva los mismos pedidos.
+    fun checkoutCreatesOneOrderPerProducerAndRetriesStable() = runBlocking {
         val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         try {
             val cart = RoomCartRepository(database)
@@ -200,20 +204,65 @@ class RoomCartRepositoryTest {
             }
             val initial = cart.observeByOwner("buyer-a").first()
             val first = cart.checkout("buyer-a", initial.checkoutId)
-            assertEquals("producer-b", first.producerId)
-            assertEquals(first.id, cart.checkout("buyer-a", initial.checkoutId).id)
-            assertEquals(3, cart.observeByOwner("buyer-a").first().items.size)
             val orders = RoomOrderRepository(database)
-            assertEquals(1, orders.observeByOwner("buyer-a").first().size)
-            cart.changeQuantity("buyer-a", Product.Ceramic.name, -1)
-            cart.checkout("buyer-a", cart.observeByOwner("buyer-a").first().checkoutId)
-            assertEquals(setOf("producer-a", "producer-b"), orders.observeByOwner("buyer-a").first().map { it.producerId }.toSet())
+            val grouped = orders.observeByOwner("buyer-a").first().associateBy { it.producerId }
+            assertEquals(setOf("producer-a", "producer-b"), grouped.keys)
+            assertEquals(setOf(Product.Alpaca.name, Product.Ceramic.name),
+                grouped.getValue("producer-a").items.map { it.productId }.toSet())
+            assertEquals(Product.Coffee.name, grouped.getValue("producer-b").items.single().productId)
+            assertEquals(16500L, grouped.getValue("producer-a").totalCents)
+            assertEquals(first.id, cart.checkout("buyer-a", initial.checkoutId).id)
+            val pending = cart.observeByOwner("buyer-a").first()
+            assertEquals(3, pending.items.size)
+            assertEquals(pending.items.map { it.productId }.toSet(), pending.pendingProducts)
+            assertTrue(runCatching { cart.changeQuantity("buyer-a", Product.Ceramic.name, -1) }.isFailure)
+            assertEquals(2, orders.observeByOwner("buyer-a").first().size)
         } finally {
             database.close()
         }
     }
 
     @Test
+    // Comprueba que una confirmación procese diez productores y conserve el grupo que supera el límite.
+    fun aSingleConfirmationQueuesTenProducersAndKeepsTheOversizedGroupInTheCart() = runBlocking {
+        val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        try {
+            val buyer = "buyer-scale"
+            val cart = RoomCartRepository(database)
+            val limit = com.proyecto.myapplicationtinkuy.model.order.MAX_CART_ORDER_LINES
+            val products = (0 until limit + 9).map { index ->
+                Product.Alpaca.toEntity().copy(
+                    id = "scale-$index",
+                    ownerId = if (index < limit) "producer-0" else "producer-${index - limit + 1}",
+                    priceCents = 1000
+                )
+            }
+            val oversized = (0..limit).map { index ->
+                products.first().copy(id = "oversized-$index", ownerId = "producer-oversized")
+            }
+            database.productDao().upsertAll(products + oversized)
+            for (product in products + oversized) cart.changeQuantity(buyer, product.id, 2)
+            val initial = cart.observeByOwner(buyer).first()
+            assertEquals(products.map { it.id }.toSet(), initial.checkoutProducts)
+            assertEquals(1, initial.oversizedProducerGroups)
+            cart.checkout(buyer, initial.checkoutId)
+            val orders = RoomOrderRepository(database).observeByOwner(buyer).first()
+            assertEquals(10, orders.size)
+            val largest = orders.single { it.producerId == "producer-0" }
+            assertEquals(limit, largest.items.size)
+            assertEquals(limit * 2000L, largest.totalCents)
+            val staged = cart.observeByOwner(buyer).first()
+            assertEquals(products.size, staged.pendingProducts.size)
+            assertTrue(staged.items.map { it.productId }.containsAll(oversized.map { it.id }))
+            cart.checkout(buyer, initial.checkoutId)
+            assertEquals(10, RoomOrderRepository(database).observeByOwner(buyer).first().size)
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
+    // Comprueba que un fallo al guardar el evento revierta la creación local del pedido.
     fun checkoutRollsBackTheOrderIfWritingItsEventFails() = runBlocking {
         val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         try {
@@ -238,6 +287,7 @@ class RoomCartRepositoryTest {
         Unit
     }
 
+    // Abre una base de prueba, ejecuta el caso y cierra la base al terminar.
     private suspend fun <T> withDatabase(name: String, test: suspend (AppDatabase) -> T): T {
         val database = Room.databaseBuilder(context, AppDatabase::class.java, name).build()
         return try {

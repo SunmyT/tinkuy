@@ -1,10 +1,12 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    // Comprueba que el UID de la solicitud coincida con el del propietario.
     function owns(uid) {
       return request.auth != null && request.auth.uid == uid;
     }
 
+    // Valida que el perfil tenga los datos requeridos y pertenezca a la cuenta autenticada.
     function validProfile(uid) {
       let profile = request.resource.data;
       return profile.keys().hasAll(['uid', 'names', 'surnames', 'email', 'phone', 'createdAt', 'updatedAt'])
@@ -26,8 +28,7 @@ service cloud.firestore {
         request.resource.data.createdAt == resource.data.createdAt;
     }
 
-    // Coordinar los campos, consultas y operaciones autorizadas con Ana, Sunmy y Karlita
-    // antes de habilitar categories, products, cartItems, quoteRequests, proposals u orders.
+    // Este archivo conserva las reglas iniciales de perfil. Las reglas comerciales están en firestore.proposals.rules.
     match /{document=**} {
       allow read, write: if false;
     }

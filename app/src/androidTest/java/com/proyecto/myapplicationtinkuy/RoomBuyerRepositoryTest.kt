@@ -21,6 +21,7 @@ class RoomBuyerRepositoryTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
     @Test
+    // Comprueba que el perfil, los favoritos y los descartes persistan solo para la cuenta propietaria.
     fun profileFavoritesAndDismissalsPersistForTheirOwner() = runBlocking {
         val databaseName = "buyers-" + UUID.randomUUID() + ".db"
         val profile = BuyerProfile(
@@ -64,6 +65,7 @@ class RoomBuyerRepositoryTest {
         Unit
     }
 
+    // Abre una base de prueba, ejecuta el caso y cierra la base al terminar.
     private suspend fun <T> withRepository(
         databaseName: String,
         test: suspend (RoomBuyerRepository) -> T

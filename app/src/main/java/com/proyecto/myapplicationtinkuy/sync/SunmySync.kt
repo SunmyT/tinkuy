@@ -9,7 +9,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.Source
 import com.google.firebase.Timestamp
 import com.proyecto.myapplicationtinkuy.BuildConfig
-import com.proyecto.myapplicationtinkuy.Product
+import com.proyecto.myapplicationtinkuy.data.mapper.UNASSIGNED_OWNER
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Date
@@ -34,6 +34,7 @@ internal class SunmySync @Inject constructor(
 ) : SyncParticipant {
     private val mutex = Mutex()
 
+    // Envía los cambios pendientes y recupera los datos remotos de la cuenta indicada.
     override suspend fun synchronize(uid: String): Unit = mutex.withLock {
         if (auth.currentUser?.uid != uid) return@withLock
         var permanent: FirebaseFirestoreException? = null
@@ -51,13 +52,17 @@ internal class SunmySync @Inject constructor(
         permanent?.let { throw it }
     }
 
+    // Envía los cambios del carrito y recupera sus líneas para la cuenta activa.
     private suspend fun syncCart(uid: String) {
         val dao = database.cartDao()
         val remote = firestore.collection("users").document(uid).collection("cartItems")
         for (item in dao.findByOwner(uid)?.items.orEmpty()) {
             if (auth.currentUser?.uid != uid) return
-            if (BuildConfig.COMMERCIAL_SYNC_ENABLED && item.syncStatus != "PENDING_DELETE" &&
-                Product.entries.any { it.name == item.productId }) continue
+            if (item.syncStatus != "PENDING_DELETE") {
+                val product = database.productDao().getById(item.productId)
+                if (product == null || product.ownerId.isBlank() || product.ownerId == UNASSIGNED_OWNER ||
+                    product.syncStatus == "RETIRED") continue
+            }
             when (item.syncStatus) {
                 "SYNCED" -> continue
                 "PENDING_DELETE" -> remote.document(item.id).delete().await()
@@ -79,8 +84,6 @@ internal class SunmySync @Inject constructor(
         val remoteIds = documents.mapTo(mutableSetOf()) { it.id }
         val incoming = documents.mapNotNull { doc ->
             val product = doc.getString("productId") ?: return@mapNotNull null
-            // Los IDs del catálogo de wireframes nunca representan productos comerciales reales.
-            if (BuildConfig.COMMERCIAL_SYNC_ENABLED && Product.entries.any { it.name == product }) return@mapNotNull null
             val quantity = doc.getLong("quantity")?.takeIf { it in 1..999 } ?: return@mapNotNull null
             if (doc.getString("userId") != uid) return@mapNotNull null
             val updated = remoteMillis(doc.get("updatedAt")) ?: return@mapNotNull null
@@ -135,6 +138,7 @@ internal class SunmySync @Inject constructor(
         }
     }
 
+    // Publica solicitudes pendientes y recupera las solicitudes de los participantes.
     private suspend fun syncQuotes(uid: String) {
         val dao = database.quoteDao()
         val remote = firestore.collection("quoteRequests")
@@ -190,7 +194,7 @@ internal class SunmySync @Inject constructor(
                 val product = database.productDao().getById(productId)
                 dao.upsert(QuoteEntity(
                     buyer, doc.id, productId, old?.title ?: product?.name ?: productId,
-                    old?.producer ?: product?.producer.orEmpty(), quantity.toInt(),
+                    old?.producer.orEmpty(), quantity.toInt(),
                     doc.getString("details").orEmpty(), created,
                     producer, status, updated, "SYNCED"
                 ))
@@ -198,6 +202,7 @@ internal class SunmySync @Inject constructor(
         }
     }
 
+    // Marca la solicitud rechazada por el servidor y conserva el motivo de stock si corresponde.
     private suspend fun rejectUnpublishedQuote(uid: String, quote: QuoteEntity, insufficientStock: Boolean) {
         database.withTransaction {
             if (auth.currentUser?.uid == uid && database.quoteDao().find(uid, quote.requestId) == quote) {
@@ -207,13 +212,14 @@ internal class SunmySync @Inject constructor(
         }
     }
 
+    // Sincroniza propuestas y recupera las decisiones que ya fueron confirmadas en Firestore.
     private suspend fun syncProposals(uid: String) {
         val dao = database.proposalDao()
         val remote = firestore.collection("proposals")
         val known = participantDocuments("proposals", uid).associateBy { it.id }
         for (proposal in dao.pending(uid)) {
             if (auth.currentUser?.uid != uid) return
-            // Acceptance stays local until the server can validate and create the order.
+            // Mantiene la aceptación en Room hasta que el servidor valide la propuesta y cree el pedido.
             if (proposal.status == "ACCEPTED") {
                 recoverUnconfirmedAcceptance(uid, proposal, known[proposal.id])
                 continue
@@ -247,7 +253,7 @@ internal class SunmySync @Inject constructor(
                         if (auth.currentUser?.uid != uid) return
                         if (e.code !in setOf(FirebaseFirestoreException.Code.PERMISSION_DENIED,
                                 FirebaseFirestoreException.Code.INVALID_ARGUMENT)) throw e
-                        // Pull the authoritative decision below when the offer has changed or expired.
+                        // Recupera del servidor el estado de la propuesta si cambió o perdió vigencia.
                     }
                 }
             } else {
@@ -306,6 +312,7 @@ internal class SunmySync @Inject constructor(
         }
     }
 
+    // Recupera el estado local cuando no se confirmó el pedido de una propuesta.
     private suspend fun recoverUnconfirmedAcceptance(
         uid: String, proposal: ProposalEntity, remoteProposal: DocumentSnapshot?
     ) {
@@ -326,6 +333,7 @@ internal class SunmySync @Inject constructor(
         restoreUnconfirmedProposalAcceptance(database, uid, proposal, "No se confirmó la aceptación en Firebase. Puedes volver a intentarlo.")
     }
 
+    // Registra el fallo al publicar una propuesta para que pueda revisarse o reintentarse.
     private suspend fun recordProposalCreationFailure(uid: String, proposal: ProposalEntity, message: String) {
         val dao = database.proposalDao()
         database.withTransaction {
@@ -335,6 +343,7 @@ internal class SunmySync @Inject constructor(
         }
     }
 
+    // Prepara y guarda una propuesta para la solicitud indicada.
     private suspend fun createProposal(proposal: ProposalEntity, uid: String): String? {
         val expiry = LocalDate.parse(proposal.validUntil).plusDays(1)
             .atStartOfDay(ZoneId.of("America/Lima")).toInstant()
@@ -377,7 +386,7 @@ internal class SunmySync @Inject constructor(
             if (active != null) {
                 val previous = transaction.get(offers.document(active))
                 val status = previous.getString("status")
-                // The rules evaluate pending offers against server time.
+                // Usa la hora del servidor para comprobar si una propuesta sigue vigente.
                 if (status !in setOf("PENDING", "REJECTED", "EXPIRED", "REPLACED")) {
                     return@runTransaction "Otro envío ya respondió esta solicitud."
                 }
@@ -403,6 +412,7 @@ internal class SunmySync @Inject constructor(
         }.await()
     }
 
+    // Consulta en Firestore solo los documentos donde participa la cuenta actual.
     private suspend fun participantDocuments(path: String, uid: String): List<DocumentSnapshot> {
         val collection = firestore.collection(path)
         return (collection.whereEqualTo("buyerId", uid).get(Source.SERVER).await().documents +
@@ -410,5 +420,6 @@ internal class SunmySync @Inject constructor(
             .distinctBy { it.id }
     }
 
+    // Genera el identificador que permite reconocer un reintento del carrito.
     private fun checkoutId() = "cart:" + UUID.randomUUID()
 }

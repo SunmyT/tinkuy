@@ -9,6 +9,7 @@ const proposalId = "10000000-0000-4000-8000-000000000003";
 const timestamp = 1800000000000;
 let env;
 
+// Prepara un entorno aislado con las reglas que se van a comprobar.
 before(async () => {
     env = await initializeTestEnvironment({
         projectId: "demo-tinkuy-integration",
@@ -18,12 +19,15 @@ before(async () => {
         await setDoc(doc(context.firestore(), "categories/textiles"), { name: "Textiles" });
     });
 });
+// Cierra el entorno de prueba y libera los recursos del emulador.
 after(async () => { await env?.cleanup(); });
 
+// Crea un cliente de Firestore autenticado con la identidad del escenario.
 function account(uid) {
     return env.authenticatedContext(uid).firestore();
 }
 
+// Comprueba permisos, participantes, identificadores y precios de los documentos comerciales.
 test("commercial documents enforce owner, participant, path identity and amounts", async () => {
     const buyer = account("buyer");
     const producer = account("producer");
@@ -53,6 +57,7 @@ test("commercial documents enforce owner, participant, path identity and amounts
         expiresAt: Timestamp.fromDate(new Date("2099-01-02T05:00:00Z")),
         status: "PENDING", createdAt: timestamp, updatedAt: timestamp,
     };
+    // Prepara la referencia y los datos de vínculo que se muestran en el informe.
     const link = (data) => {
         const batch = writeBatch(producer);
         batch.set(doc(producer, proposalPath), data);
@@ -67,6 +72,7 @@ test("commercial documents enforce owner, participant, path identity and amounts
     await assertFails(setDoc(doc(buyer, "orders/forged"), { buyerId: "buyer", status: "CONFIRMED" }));
 });
 
+// Comprueba la cantidad, la identidad de la línea y la separación del carrito por cuenta.
 test("cart lines have path identity, bounded quantity and account isolation", async () => {
     const path = `users/buyer/cartItems/${productId}`;
     const buyer = account("buyer");

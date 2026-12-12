@@ -18,6 +18,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class ProfileSyncTest {
     @Test
+    // Comprueba que el perfil remoto se recupere y conserve una ubicación que solo estaba en la copia local.
     fun existingRemoteProfileRecoversOverLegacyCacheAndKeepsLocalLocation() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
@@ -38,6 +39,7 @@ class ProfileSyncTest {
     }
 
     @Test
+    // Comprueba que la confirmación de una edición antigua no limpie una edición nueva ni afecte otra cuenta.
     fun oldAcknowledgmentCannotClearANewerEditOrAnotherAccount() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
@@ -62,7 +64,9 @@ class ProfileSyncTest {
             assertEquals("Pisac", repository.syncCandidate("a")?.district)
             assertNull(repository.syncCandidate("a")?.revision)
             repository.saveProfile("a", BuyerProfile(latest.name, district = "Calca"))
-            assertEquals(SyncStatus.SYNCED.name, repository.syncCandidate("a")?.syncStatus)
+            val locationUpdate = checkNotNull(repository.syncCandidate("a"))
+            assertEquals(SyncStatus.PENDING_UPDATE.name, locationUpdate.syncStatus)
+            repository.acknowledge("a", checkNotNull(locationUpdate.revision))
             repository.acceptRemote(remoteA.copy(phone = "987654321", updatedAt = 11))
             assertEquals("987654321", repository.syncCandidate("a")?.phone)
             assertEquals("Calca", repository.syncCandidate("a")?.district)

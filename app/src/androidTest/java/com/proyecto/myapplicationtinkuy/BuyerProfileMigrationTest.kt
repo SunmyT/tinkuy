@@ -15,6 +15,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class BuyerProfileMigrationTest {
     @Test
+    // Comprueba que actualizar Room desde la versión 10 conserve el perfil y los favoritos.
     fun upgradesVersionTenWithoutChangingProfileOrFavorites() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val name = "buyer-profile-v10-${UUID.randomUUID()}.db"
@@ -22,7 +23,7 @@ class BuyerProfileMigrationTest {
             val fixture = Room.databaseBuilder(context, AppDatabase::class.java, name).build()
             try {
                 val sqlite = fixture.openHelper.writableDatabase
-                // Build the v10 fixture using the original profile table definition.
+                // Prepara un perfil con la estructura que tenía Room en la versión 10.
                 sqlite.execSQL("DROP TABLE buyer_profiles")
                 createBuyerTables(sqlite)
                 sqlite.execSQL("INSERT INTO buyer_profiles VALUES ('buyer-a','Rosa Quispe','1234567','Cusco','Calca','Pisac')")

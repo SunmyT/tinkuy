@@ -42,6 +42,7 @@ import com.proyecto.myapplicationtinkuy.ui.theme.PasswordMedium
 import com.proyecto.myapplicationtinkuy.ui.theme.PasswordStrong
 
 @Composable
+// Muestra el formulario para elegir y confirmar una contraseña.
 fun PasswordScreen(
     state: AuthUiState,
     onBack: () -> Unit,

@@ -15,6 +15,7 @@ internal class QuoteViewModel(private val uid: String?, private val quotes: Quot
     private val write = MutableStateFlow(QuoteWriteState())
     val state = write.asStateFlow()
 
+    // Guarda la cotización del producto y avisa a la pantalla cuando termina.
     fun save(id: String, product: CatalogProduct, quantity: Int, details: String, saved: (String) -> Unit) {
         if (write.value.saving) return
         val buyer = uid ?: run {
