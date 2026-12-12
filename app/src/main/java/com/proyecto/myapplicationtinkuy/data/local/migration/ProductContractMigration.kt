@@ -2,16 +2,10 @@ package com.proyecto.myapplicationtinkuy.data.local.migration
 
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-/**
- * Migración 9 -> 10 del catálogo. Paso 2 de la tarea de Ana: products sigue el contrato de Firestore.
- *  - title -> name, photoName -> image_path;
- *  - unitPrice (soles enteros) -> price_cents (céntimos, Long);
- *  - se elimina la columna category (el nombre); queda category_id, creada en la migración 8 -> 9.
- *
- * Se recrea products (en vez de ALTER TABLE RENAME/DROP COLUMN, cuyo soporte cambia entre versiones de
- * SQLite en Android) para que quede idéntica a la Entity. Ninguna otra tabla tiene claves foráneas hacia products.
- */
+// Adapta las columnas del catálogo y convierte los precios enteros de soles a céntimos.
+// Usa la referencia de categoría del esquema anterior y conserva el registro de cada producto.
 internal fun migrateProductContractToV10(db: SupportSQLiteDatabase) {
+    // Copia primero los datos para adaptar las columnas sin perder los productos.
     db.execSQL("CREATE TABLE products_stage AS SELECT * FROM products")
     db.execSQL("DROP TABLE products")
     db.execSQL("""

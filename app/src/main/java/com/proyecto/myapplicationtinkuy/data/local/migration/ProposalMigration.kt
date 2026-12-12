@@ -2,6 +2,7 @@ package com.proyecto.myapplicationtinkuy.data.local.migration
 
 import androidx.sqlite.db.SupportSQLiteDatabase
 
+// Crea la tabla local que conserva las propuestas comerciales.
 internal fun createProposalsTable(db: SupportSQLiteDatabase) {
     db.execSQL(
         """

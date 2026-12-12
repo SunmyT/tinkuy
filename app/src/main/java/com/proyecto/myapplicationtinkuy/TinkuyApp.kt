@@ -75,6 +75,7 @@ internal enum class Screen {
 
 internal val LocalProducerMode = staticCompositionLocalOf { false }
 
+// Comprueba si se puede abrir la pantalla desde el modo activo.
 private fun Screen.isAvailableInMode(producerMode: Boolean): Boolean = when (this) {
     Screen.ManageProducts, Screen.ProducerQuotes -> producerMode
     Screen.Cart, Screen.OrderDone, Screen.Quote, Screen.QuoteDone,
@@ -83,6 +84,7 @@ private fun Screen.isAvailableInMode(producerMode: Boolean): Boolean = when (thi
 }
 
 @Composable
+// Configura la navegación y muestra la pantalla que corresponde al estado de la sesión.
 internal fun TinkuyApp(repositories: MarketplaceRepositories, authVm: AuthViewModel = viewModel()) {
     val authState by authVm.state.collectAsStateWithLifecycle()
     val currentUser by authVm.session.collectAsStateWithLifecycle()
@@ -117,6 +119,7 @@ internal fun TinkuyApp(repositories: MarketplaceRepositories, authVm: AuthViewMo
 }
 
 @Composable
+// Muestra que el producto no está disponible y permite volver.
 private fun ProductUnavailable(go: (Screen) -> Unit, back: () -> Unit) = Page(Screen.Detail, go) {
     Column {
         Header("Producto", back = back)
@@ -125,6 +128,7 @@ private fun ProductUnavailable(go: (Screen) -> Unit, back: () -> Unit) = Page(Sc
 }
 
 @Composable
+// Organiza las pantallas y las operaciones comerciales de la cuenta activa.
 private fun SessionScreens(
     repositories: MarketplaceRepositories,
     authVm: AuthViewModel,
@@ -140,9 +144,9 @@ private fun SessionScreens(
         viewModelFactory { initializer { ProductViewModel(repositories.products, repositories.replenishStock) } }
     }
     val productVm: ProductViewModel = viewModel(key = "products-$ownerId", factory = productFactory)
-    val catalogState by productVm.uiState.collectAsStateWithLifecycle()
+    val rawCatalogState by productVm.uiState.collectAsStateWithLifecycle()
     val categories by productVm.categories.collectAsStateWithLifecycle(initialValue = emptyList())
-    val catalogProducts = (catalogState as? ProductUiState.Content)?.products.orEmpty()
+    val rawCatalogProducts = (rawCatalogState as? ProductUiState.Content)?.products.orEmpty()
     val history = localRead(ownerId, repositories.orders::observeParticipantOrders, "los pedidos")
     val cartFactory = remember(ownerId, repositories) {
         viewModelFactory { initializer { CartViewModel(ownerId, repositories.cart) } }
@@ -176,7 +180,36 @@ private fun SessionScreens(
     }
     val back: () -> Unit = controller::back
     val openProduct: (com.proyecto.myapplicationtinkuy.model.catalog.CatalogProduct) -> Unit = controller::openProduct
+    val rawProduct = rawCatalogProducts.find { it.id == controller.productId }
+    val publicUid = when (screen) {
+        Screen.Detail -> rawProduct?.takeIf { it.hasIdentifiedOwner }?.ownerId
+        Screen.Producer -> controller.routeId.ifBlank { rawProduct?.ownerId.orEmpty() }.takeIf { it.isNotBlank() }
+        else -> null
+    }
+    val producerIds = remember(rawCatalogProducts, publicUid) {
+        rawCatalogProducts.asSequence().filter { it.hasIdentifiedOwner }.map { it.ownerId }.toSet() +
+            listOfNotNull(publicUid)
+    }
+    val producerProfiles = remember(repositories, producerIds) {
+        repositories.publicProducers?.observe(producerIds) ?: flowOf(emptyMap())
+    }.collectAsStateWithLifecycle(initialValue = emptyMap()).value
+    val catalogProducts = remember(rawCatalogProducts, producerProfiles) {
+        rawCatalogProducts.map { item ->
+            // Obtiene el nombre y la ubicación pública del perfil que coincide con el UID del producto.
+            val producer = producerProfiles[item.ownerId]
+            item.copy(producer = producer?.name.orEmpty(), producerLocation = producer?.location.orEmpty())
+        }
+    }
+    val productsById = remember(catalogProducts) { catalogProducts.associateBy { it.id } }
+    val displayedQuotes = remember(quotes.value, productsById) {
+        quotes.value.orEmpty().map { quote ->
+            val name = productsById[quote.productId]?.producer.orEmpty()
+            if (name.isBlank()) quote else quote.copy(producer = name)
+        }
+    }
+    val catalogState = (rawCatalogState as? ProductUiState.Content)?.copy(products = catalogProducts) ?: rawCatalogState
     val product = catalogProducts.find { it.id == controller.productId }
+    val producerProfile = publicUid?.let(producerProfiles::get)
     val canTrade = product != null && !producerMode && ownerId != null &&
         product.hasIdentifiedOwner && product.ownerId != ownerId && product.unit.isNotBlank() &&
         categories.any { it.id == product.categoryId && it.isActive }
@@ -198,48 +231,55 @@ private fun SessionScreens(
             onLoginClick = { go(Screen.Login) },
             onCreateAccountClick = { go(Screen.Register) }
         )
-        Screen.Login -> LoginScreen( // CAMBIO
+        Screen.Login -> LoginScreen(
             state = authState,
             onLogin = authVm::login,
             onForgotPassword = { go(Screen.Forgot) },
             onRegister = { go(Screen.Register) }
         )
-        Screen.Register -> RegisterScreen( // CAMBIO
+        Screen.Register -> RegisterScreen(
             onBack = back,
             onNext = { n, s, e, p ->
                 authVm.saveRegistration(n, s, e, p)
                 go(Screen.Password)
             }
         )
-        Screen.Password -> PasswordScreen( // CAMBIO
+        Screen.Password -> PasswordScreen(
             state = authState,
             onBack = back,
             onCreateAccount = authVm::register
         )
-        Screen.Verify -> VerifyScreen( // CAMBIO
+        Screen.Verify -> VerifyScreen(
             state = authState,
             email = email,
             onBack = authVm::logout,
             onVerify = authVm::checkVerified,
             onResend = authVm::resendVerification
         )
-        Screen.Forgot -> ForgotPasswordScreen( // CAMBIO
+        Screen.Forgot -> ForgotPasswordScreen(
             state = authState,
             onBack = back,
             onSendInstructions = { email -> authVm.resetPassword(email) },
             onBackToLogin = { go(Screen.Login) }
         )
-        Screen.Home -> HomeScreen(
-            go, controller.homeCategory, { controller.homeCategory = it }, controller.homeQuery, { controller.homeQuery = it },
-            openProduct, catalogState, productVm::retry, profile.value?.name.orEmpty()
-        )
+        Screen.Home -> {
+            val sales by remember(repositories) { repositories.soldUnits() }
+                .collectAsStateWithLifecycle(initialValue = emptyMap())
+            HomeScreen(
+                go, controller.homeCategory, { controller.homeCategory = it }, controller.homeQuery, { controller.homeQuery = it },
+                openProduct, catalogState, productVm::retry, profile.value?.name.orEmpty(), sales
+            )
+        }
         Screen.Catalog -> CatalogScreen(
             go, controller.catalogCategory, { controller.catalogCategory = it }, controller.catalogQuery, { controller.catalogQuery = it },
             openProduct, catalogState, productVm::retry
         )
         Screen.Detail -> if (product == null) ProductUnavailable(go, back) else DetailScreen(
             product = product,
+            producerProfile = producerProfile,
+            reviews = repositories.reviews,
             go = go,
+            openProducer = { controller.navigate(Screen.Producer, product.ownerId) },
             back = back,
             isFavorite = isFavorite,
             canToggleFavorite = !producerMode && favorites.message == null && !controller.busy(MarketplaceWrite.Favorite),
@@ -256,7 +296,7 @@ private fun SessionScreens(
             val owned by ownedFlow.collectAsStateWithLifecycle(initialValue = emptyList())
             val error by productVm.actionError.collectAsStateWithLifecycle()
             com.proyecto.myapplicationtinkuy.ui.products.ManageProductsScreen(
-                ownerId, buyer.name, owned, categories, error, go, back,
+                ownerId, owned, categories, error, go, back,
                 { draft, id, saved -> productVm.save(draft, id) { saved() } },
                 { id, active -> productVm.setActive(id, ownerId, active) },
                 productVm.canReplenish,
@@ -265,7 +305,10 @@ private fun SessionScreens(
                 { id, operation, quantity, saved -> productVm.replenish(ownerId, id, operation, quantity, saved) }
             )
         } else ProductUnavailable(go, back)
-        Screen.Producer -> if (product == null) ProductUnavailable(go, back) else ProducerScreen(product, go, openProduct, catalogProducts, back)
+        Screen.Producer -> if (publicUid == null) ProductUnavailable(go, back) else ProducerScreen(
+            publicUid, product?.takeIf { it.ownerId == publicUid }, producerProfile,
+            go, openProduct, catalogProducts, back, repositories.reviews
+        )
         Screen.Cart -> {
             val snapshot = cart.snapshot
             when {
@@ -278,7 +321,9 @@ private fun SessionScreens(
                 snapshot.items.isEmpty() -> EmptyCartScreen(go, back)
                 else -> {
                     CartScreen(
-                        go, snapshot, { item, delta -> cartVm.change(item, delta) }, savingCart,
+                        go, snapshot.copy(productDetails = snapshot.productDetails.mapValues { (id, item) ->
+                            item.copy(producer = productsById[id]?.producer.orEmpty())
+                        }), { item, delta -> cartVm.change(item, delta) }, savingCart,
                         cart.error, back,
                         onConfirm = {
                             cartVm.checkout(snapshot.checkoutId) { order ->
@@ -301,7 +346,7 @@ private fun SessionScreens(
                 }
             }
         )
-        Screen.QuoteDone -> QuoteSavedScreen(go, back, quotes.value?.find { it.requestId == controller.routeId })
+        Screen.QuoteDone -> QuoteSavedScreen(go, back, displayedQuotes.find { it.requestId == controller.routeId })
         Screen.Orders -> OrdersScreen(
             orders,
             controller.orderFilter,
@@ -326,7 +371,7 @@ private fun SessionScreens(
                     ownerId?.takeIf {
                         BuildConfig.COMMERCIAL_SYNC_ENABLED &&
                             it == (if (producerMode) selectedOrder.producerId else selectedOrder.buyerId)
-                    }, transitionError.value, producerView = producerMode, products = catalogProducts) { next ->
+                    }, transitionError.value, producerView = producerMode, products = catalogProducts, reviews = repositories.reviews) { next ->
                     if (ownerId != null) scope.launch {
                         transitionError.value = null
                         try {
@@ -386,7 +431,7 @@ private fun SessionScreens(
                 screen, controller.routeId, ownerId, producerMode, repositories,
                 (catalogProducts + owned).associateBy { it.id }, orders,
                 { order -> controller.complete(Screen.Tracking, order.id) },
-                dismissed.value.orEmpty(), quotes.value.orEmpty(), go, back
+                dismissed.value.orEmpty(), displayedQuotes, go, back
             )
         }
         Screen.Settings -> Settings(go, back)
@@ -404,7 +449,7 @@ private fun SessionScreens(
             openProduct, favorites.message
         )
         Screen.About -> About(go, back)
-        Screen.Requests -> QuoteRequestsScreen(go, quotes.value.orEmpty(), quotes.message, back) { id ->
+        Screen.Requests -> QuoteRequestsScreen(go, displayedQuotes, quotes.message, back) { id ->
             controller.navigate(Screen.NotificationRequest, id)
         }
         Screen.Proposals, Screen.ProducerQuotes -> {
@@ -419,6 +464,7 @@ private fun SessionScreens(
 }
 
 @Composable
+// Lee los datos de la cuenta y expone un estado que la pantalla puede observar.
 private fun <T> localRead(ownerId: String?, observe: (String) -> Flow<T>, label: String): LocalRead<T> =
     key(ownerId) {
         val source = remember(ownerId, observe) {

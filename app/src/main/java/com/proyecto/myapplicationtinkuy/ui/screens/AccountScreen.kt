@@ -40,7 +40,9 @@ import com.proyecto.myapplicationtinkuy.ui.theme.Muted
 import com.proyecto.myapplicationtinkuy.ui.theme.TinkuyGreen
 
 @Composable
-internal fun AccountScreen(
+// Muestra los datos privados de la cuenta y permite editar su nombre, ubicación y foto.
+internal fun
+        AccountScreen(
     go: (Screen) -> Unit,
     back: () -> Unit,
     profile: BuyerProfile,
@@ -160,6 +162,7 @@ internal fun AccountScreen(
 }
 
 @Composable
+// Muestra un campo del formulario de perfil y comunica los cambios.
 private fun ProfileField(
     label: String,
     value: String,

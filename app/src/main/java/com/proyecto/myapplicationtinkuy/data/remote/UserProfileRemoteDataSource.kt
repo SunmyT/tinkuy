@@ -18,13 +18,16 @@ internal class UserProfileRemoteDataSource @Inject constructor(
     private val firestore: FirebaseFirestore,
     private val auth: AuthRepository
 ) {
+    // Ubica el documento del perfil público usando el UID del productor.
     private fun document(uid: String) = firestore.collection("users").document(uid)
 
+    // Lee en Firestore el perfil privado indicado mediante su UID.
     suspend fun fetch(uid: String): BuyerProfileEntity? {
         check(auth.currentUser?.uid == uid)
         return document(uid).get(Source.SERVER).await().toProfile(uid)
     }
 
+    // Escucha las actualizaciones del perfil privado de la cuenta indicada.
     fun observe(uid: String) = callbackFlow {
         val subscription = document(uid).addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
             if (error != null) close(error)
@@ -41,7 +44,8 @@ internal class UserProfileRemoteDataSource @Inject constructor(
         awaitClose { subscription.remove() }
     }
 
-    // Keep the repository lock until Firestore completes the in-flight transaction.
+    // Conserva el bloqueo del repositorio hasta que Firestore responda a la escritura.
+    // Actualiza en Firestore el perfil de la cuenta y conserva los datos históricos necesarios.
     suspend fun save(profile: BuyerProfileEntity) = withContext(NonCancellable) {
         val uid = profile.ownerId
         check(auth.currentUser?.uid == uid)
@@ -57,6 +61,24 @@ internal class UserProfileRemoteDataSource @Inject constructor(
         }.await()
     }
 
+    // Completa la ubicación remota con datos que ya estaban registrados localmente.
+    suspend fun backfillLocation(profile: BuyerProfileEntity) = withContext(NonCancellable) {
+        val uid = profile.ownerId
+        check(auth.currentUser?.uid == uid)
+        val reference = document(uid)
+        firestore.runTransaction { transaction ->
+            val current = transaction.get(reference).data ?: return@runTransaction
+            check(auth.currentUser?.uid == uid && current["uid"] == uid)
+            val missing = UserProfileDocument.locationFields(profile).filterKeys {
+                (current[it] as? String).isNullOrBlank()
+            }
+            if (missing.isNotEmpty()) {
+                transaction.update(reference, missing + ("updatedAt" to UserProfileDocument.updatedAt(current, System.currentTimeMillis())))
+            }
+        }.await()
+    }
+
+    // Convierte el documento privado de Firestore en el perfil de la cuenta.
     private fun DocumentSnapshot.toProfile(uid: String): BuyerProfileEntity? =
         data?.let { UserProfileDocument.decode(uid, it) }
 }

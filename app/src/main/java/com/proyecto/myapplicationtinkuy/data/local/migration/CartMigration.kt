@@ -2,6 +2,7 @@ package com.proyecto.myapplicationtinkuy.data.local.migration
 
 import androidx.sqlite.db.SupportSQLiteDatabase
 
+// Traslada los carritos y sus líneas al esquema de Room de la versión 3.
 internal fun migrateCartToV3(db: SupportSQLiteDatabase) {
     db.execSQL("""
         CREATE TABLE IF NOT EXISTS carts (

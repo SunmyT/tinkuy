@@ -8,11 +8,9 @@ import com.proyecto.myapplicationtinkuy.model.order.ShopOrderItem
 import kotlinx.coroutines.flow.Flow
 
 internal interface OrderRepository {
+    // Observa los registros que pertenecen a la cuenta indicada.
     fun observeByOwner(ownerId: String): Flow<List<ShopOrder>>
-    /**
-     * Contrato de creación para carrito y propuesta aceptada. Es idempotente: repetir la misma
-     * combinación comprador + [sourceType] + [sourceId] devuelve el pedido ya creado.
-     */
+    // Crea un pedido o devuelve el que ya existe para la misma cuenta y origen.
     suspend fun create(
         buyerId: String,
         producerId: String,
@@ -21,15 +19,14 @@ internal interface OrderRepository {
         items: List<ShopOrderItem>
     ): ShopOrder
 
-    /**
-     * Cambia el estado comercial validando la transición y registrando quién y cuándo.
-     * Lanza [com.proyecto.myapplicationtinkuy.model.order.InvalidOrderTransitionException]
-     * si la transición no está permitida, y [NoSuchElementException] si el pedido no existe.
-     */
+    // Cambia el estado solo si la transición está permitida y registra quién la realizó y cuándo.
     suspend fun updateStatus(orderId: String, next: OrderStatus, actorId: String): ShopOrder
 
+    // Observa los cambios de estado guardados para un pedido.
     fun observeEvents(orderId: String): Flow<List<OrderEvent>>
+    // Observa los pedidos que corresponden a la cuenta como compradora o productora.
     fun observeParticipantOrders(uid: String): Flow<List<ShopOrder>>
+    // Observa los eventos de los pedidos en los que participa la cuenta.
     fun observeParticipantEvents(uid: String, orderId: String): Flow<List<OrderEvent>>
 
 }

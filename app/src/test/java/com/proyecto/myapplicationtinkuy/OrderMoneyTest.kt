@@ -11,6 +11,7 @@ import org.junit.Test
 
 class OrderMoneyTest {
     @Test
+    // Comprueba que el formato en soles conserve los decimales y los importes grandes.
     fun formatPreservesFractionalSolesAndLongAmounts() {
         assertEquals("S/ 25.50", formatCents(2_550L))
         assertEquals("S/ 0.01", formatCents(1L))
@@ -19,6 +20,7 @@ class OrderMoneyTest {
     }
 
     @Test
+    // Comprueba que al editar un producto se recupere y convierta su precio sin cambiarlo.
     fun productInputConvertsExactlyAndPreservesTheStoredPriceOnEdit() {
         assertEquals(5_000L, parseSolesToCents("50.00"))
         assertEquals(4_550L, parseSolesToCents("45.50"))
@@ -31,6 +33,7 @@ class OrderMoneyTest {
     }
 
     @Test
+    // Comprueba que se rechacen importes que no se puedan convertir con exactitud.
     fun rejectsAmountsThatCannotBeConvertedExactly() {
         for (text in listOf("", "45.505", "4,550.00", "1e2", "92233720368547758.08")) {
             assertNull(parseSolesToCents(text))
@@ -38,6 +41,7 @@ class OrderMoneyTest {
     }
 
     @Test
+    // Comprueba que pasar de soles a céntimos y volver conserve el importe.
     fun solesAndCentsRoundTrip() {
         assertEquals(8_500L, solesToCents(85))
         assertEquals(85, centsToSoles(8_500L))

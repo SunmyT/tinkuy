@@ -5,12 +5,20 @@ assert.match(host, /^(localhost|127\.0\.0\.1):[0-9]+$/);
 const project = "demo-tinkuy-integration";
 const db = `projects/${project}/databases/(default)`;
 const url = `http://${host}/v1/${db}/documents`;
+// Construye el nombre completo del documento dentro del emulador.
 const name = path => `${db}/documents/${path}`;
 const buyer = "buyer-" + randomUUID();
 const producer = "producer-" + randomUUID();
+// Genera un identificador de operación compatible con las reglas comerciales.
+const newIntent = () => {
+    const id = randomUUID();
+    return id.slice(0, 14) + "8" + id.slice(15);
+};
 
+// Prepara el token de la identidad simulada que se usará en la petición.
 function token(uid) {
     if (uid === "owner") return uid;
+    // Codifica los datos que forman las partes del token de prueba.
     const encode = value => Buffer.from(JSON.stringify(value)).toString("base64url");
     const now = Math.floor(Date.now() / 1000);
     return `${encode({ alg: "none", typ: "JWT" })}.${encode({
@@ -19,6 +27,7 @@ function token(uid) {
     })}.`;
 }
 
+// Envía la petición a la API configurada y devuelve su respuesta.
 async function request(uid, method, suffix, body) {
     const response = await fetch(url + suffix, {
         method, headers: { ...(uid ? { authorization: `Bearer ${token(uid)}` } : {}), "Content-Type": "application/json" },
@@ -28,6 +37,7 @@ async function request(uid, method, suffix, body) {
     return { status: response.status, data: await response.json() };
 }
 
+// Convierte un valor de JavaScript a su tipo de Firestore para construir las peticiones de prueba.
 function value(input) {
     if (input === null) return { nullValue: null };
     if (input instanceof Date) return { timestampValue: input.toISOString() };
@@ -41,10 +51,12 @@ function value(input) {
     }
 }
 
+// Convierte los campos de un objeto al formato que recibe Firestore.
 function fields(data) {
     return Object.fromEntries(Object.entries(data).map(([key, input]) => [key, value(input)]));
 }
 
+// Construye una escritura con su máscara y precondición cuando corresponden.
 function write(path, data, { create = false, patch = false, server = [], version } = {}) {
     const operation = { update: { name: name(path), fields: fields(data) } };
     if (create) operation.currentDocument = { exists: false };
@@ -54,23 +66,28 @@ function write(path, data, { create = false, patch = false, server = [], version
     return operation;
 }
 
+// Comprueba el código de respuesta y devuelve los datos recibidos.
 async function expect(result, status) {
     const response = await result;
     assert.equal(response.status, status, JSON.stringify(response.data));
     return response.data;
 }
 
+// Envía al servidor las escrituras que deben aplicarse juntas.
 const commit = (uid, writes, transaction) =>
     request(uid, "POST", ":commit", { writes, ...(transaction ? { transaction } : {}) });
+// Lee un documento y comprueba que la identidad indicada tenga permiso.
 const read = (uid, path) => expect(request(uid, "GET", `/${path}`), 200);
+// Lee un documento usando la misma transacción de la prueba.
 async function transactionRead(uid, transaction, path) {
     const result = await expect(request(uid, "POST", ":batchGet", { transaction, documents: [name(path)] }), 200);
     return (Array.isArray(result) ? result[0] : result).found;
 }
 
-async function fixture(stock, uid = buyer, quantity = 2) {
-    const item = randomUUID();
-    const product = { id: randomUUID(), ownerId: producer, categoryId: "textiles", name: "Tejido",
+// Prepara un producto y su línea de carrito para una compra de prueba.
+async function fixture(stock, uid = buyer, quantity = 2, ownerId = producer) {
+    const item = newIntent();
+    const product = { id: randomUUID(), ownerId, categoryId: "textiles", name: "Tejido",
         description: "", unit: "unidad", priceCents: 2550, stock, isActive: true, catalogVersion: 1,
         updatedAt: new Date() };
     const cart = { id: item, userId: uid, productId: product.id, quantity, updatedAt: Date.now() };
@@ -78,6 +95,7 @@ async function fixture(stock, uid = buyer, quantity = 2) {
     return { product, cart };
 }
 
+// Construye las escrituras de un pedido con sus cambios de stock, evento y recibo.
 function purchase({ product, cart }, { id = randomUUID(), offer, quote, overrides, price = product.priceCents,
     original = offer ? product.priceCents : null } = {}) {
     const order = {
@@ -104,6 +122,7 @@ function purchase({ product, cart }, { id = randomUUID(), offer, quote, override
     return { id, order, orderPath, claim, writes };
 }
 
+// Intenta registrar el pedido con reintentos controlados y recupera el recibo si ya existe.
 async function placeCartOrder(fixture, id) {
     const uid = fixture.cart.userId;
     const claim = `users/${uid}/orderOperations/CART_${fixture.cart.id}`;
@@ -130,6 +149,7 @@ async function placeCartOrder(fixture, id) {
     throw Error("Reintentos agotados");
 }
 
+// Construye el cambio de estado y el evento correspondiente a la operación.
 function transition(order, fromStatus, toStatus, actorId, stockWrite) {
     const eventId = randomUUID();
     return [
@@ -141,6 +161,14 @@ function transition(order, fromStatus, toStatus, actorId, stockWrite) {
     ];
 }
 
+// Prepara la confirmación del pedido y la suma de unidades vendidas de todas sus líneas.
+function confirmSales(order) {
+    const sales = order.order.items.map(line => write("products/" + line.productId,
+        { stockOrderId: order.id, soldUnits: line.quantity }, { patch: true }));
+    return transition(order, "PENDING", "CONFIRMED", producer).concat(sales);
+}
+
+// Prepara una cotización y una propuesta con las condiciones del caso de prueba.
 async function proposalFixture(expiry, validUntil, status = 200, { catalogPrice = 2550, price = 2400,
     original = catalogPrice, admin = false, quantity = 2 } = {}) {
     const base = await fixture(3, buyer, quantity);
@@ -149,8 +177,8 @@ async function proposalFixture(expiry, validUntil, status = 200, { catalogPrice 
             { patch: true, server: ["updatedAt"] })]), 200);
         base.product.priceCents = catalogPrice;
     }
-    const quote = randomUUID();
-    const offer = randomUUID();
+    const quote = newIntent();
+    const offer = newIntent();
     const quoteDocument = {
         id: quote, buyerId: buyer, producerId: producer, productId: base.product.id, quantity,
         details: "", status: "PENDING", activeProposalId: null, createdAt: Date.now(), updatedAt: Date.now(),
@@ -168,6 +196,7 @@ async function proposalFixture(expiry, validUntil, status = 200, { catalogPrice 
     return { base, quote, offer, offerDocument };
 }
 
+// Construye las escrituras necesarias para publicar una propuesta y enlazarla a la solicitud.
 function proposalWrites(quote, offer) {
     return [
         write(`proposals/${offer.id}`, offer, { create: true }),
@@ -175,6 +204,7 @@ function proposalWrites(quote, offer) {
     ];
 }
 
+// Prepara los cambios de stock y el recibo para una reposición de prueba.
 function adjustment(product, id, stock, quantity) {
     return [
         write(`products/${product.id}`, { stock: stock + quantity, lastStockAdjustmentId: id }, { patch: true }),
@@ -183,6 +213,7 @@ function adjustment(product, id, stock, quantity) {
     ];
 }
 
+// Reintenta la reposición sin duplicar el incremento de stock.
 async function replenish(product, id, quantity) {
     const path = `products/${product.id}`;
     for (let attempt = 0; attempt < 6; attempt++) {
@@ -202,6 +233,7 @@ async function replenish(product, id, quantity) {
     throw Error("No se pudo reponer con control de versión");
 }
 
+// Comprueba la aceptación de propuestas ante fallos, reintentos y compras concurrentes.
 async function acceptanceRegressions() {
     await expect(commit("owner", [write("categories/textiles", {
         id: "textiles", name: "Textiles", isActive: true, updatedAt: Date.now(),
@@ -214,6 +246,7 @@ async function acceptanceRegressions() {
     const productPath = `products/${base.product.id}`;
     const offerPath = `proposals/${offer}`;
     const quotePath = `quoteRequests/${quote}`;
+    // Lee el stock disponible y las unidades reservadas del producto de prueba.
     const stockState = async () => {
         const { fields } = await read(buyer, productPath);
         return [Number(fields.stock.integerValue), Number(fields.reservedStock?.integerValue ?? 0)];
@@ -269,7 +302,7 @@ async function acceptanceRegressions() {
         await expect(commit(buyer, [current.writes[2]]), 403);
     }
     await expect(commit("owner", [write(`proposals/${open.offer}`, { status: "REPLACED" }, { patch: true })]), 200);
-    const linked = { ...open.offerDocument, id: randomUUID() };
+    const linked = { ...open.offerDocument, id: newIntent() };
     await expect(commit(producer, proposalWrites(open.quote, linked)), 200);
     const displaced = purchase(open.base, { offer: open.offer, quote: open.quote, price: 2400 });
     await expect(commit(buyer, displaced.writes), 403);
@@ -282,6 +315,7 @@ async function acceptanceRegressions() {
     console.log("Acceptance: partial writes, participants, inventory, concurrent acceptance, reuse, history, replacement and expiry passed.");
 }
 
+// Comprueba que la propuesta y el pedido conserven sus precios históricos.
 async function historicalPrices() {
     const expiry = new Date("2099-01-01T05:00:00Z");
     const until = "2098-12-31";
@@ -291,10 +325,12 @@ async function historicalPrices() {
         { catalogPrice: 5000, price: 4500, quantity: 1 });
     const productPath = `products/${base.product.id}`;
     const offerPath = `proposals/${offer}`;
+    // Actualiza el precio del catálogo dentro del escenario de prueba.
     const changeCatalogPrice = (priceCents) => expect(commit(producer, [
         write(productPath, { priceCents }, { patch: true, server: ["updatedAt"] }),
     ]), 200);
     await changeCatalogPrice(9500);
+    // Comprueba los importes guardados en la propuesta o en el pedido de prueba.
     const assertPrices = (fields) => {
         assert.equal(fields.originalUnitPriceCents.integerValue, "5000");
         assert.equal(fields.unitPriceCents.integerValue, "4500");
@@ -330,20 +366,22 @@ async function historicalPrices() {
     await expect(commit(buyer, oldOrder.writes), 200);
     assert.equal((await read(buyer, oldOrder.orderPath)).fields.items.arrayValue.values[0]
         .mapValue.fields.originalUnitPriceCents, undefined);
-    await expect(commit(producer, transition(oldOrder, "PENDING", "CONFIRMED", producer)), 200);
+    await expect(commit(producer, confirmSales(oldOrder)), 200);
 
     const direct = await fixture(3);
     await expect(commit(buyer, purchase(direct, { original: direct.product.priceCents }).writes), 403);
     await expect(commit(buyer, purchase(direct).writes), 200);
-    console.log("Historical prices: verified issuance, immutable snapshots, legacy acceptance and no direct-purchase discount.");
+    console.log("Historical prices: verified issuance, immutable snapshots and legacy acceptance.");
 }
 
+// Comprueba que la cantidad solicitada se limite al stock actual del producto.
 async function quoteQuantityRegressions() {
     const expiry = new Date("2099-01-01T05:00:00Z");
     const validUntil = "2098-12-31";
     const stockTwo = await fixture(2, buyer, 2);
-    const quoteId = randomUUID();
+    const quoteId = newIntent();
     const quotePath = `quoteRequests/${quoteId}`;
+    // Prepara los campos de una solicitud con la cantidad del escenario de prueba.
     const quoteDocument = quantity => ({ id: quoteId, buyerId: buyer, producerId: producer,
         productId: stockTwo.product.id, quantity, details: "", status: "PENDING", activeProposalId: null,
         createdAt: Date.now(), updatedAt: Date.now() });
@@ -353,13 +391,13 @@ async function quoteQuantityRegressions() {
     const legacyAt = Date.now();
     await expect(commit("owner", [write(`quoteRequests/${legacyQuote}`, { ...quoteDocument(3),
         id: legacyQuote, createdAt: legacyAt, updatedAt: legacyAt }, { create: true })]), 200);
-    const excessiveOfferId = randomUUID();
+    const excessiveOfferId = newIntent();
     const excessiveOffer = { id: excessiveOfferId, requestId: legacyQuote, buyerId: buyer, producerId: producer,
         status: "PENDING", validUntil: "2098-12-31", expiresAt: new Date("2099-01-01T05:00:00Z"),
         unitPriceCents: 2400, originalUnitPriceCents: 2550, totalCents: 7200, estimatedDays: 2,
         details: "", createdAt: legacyAt, updatedAt: legacyAt };
     await expect(commit(producer, proposalWrites(legacyQuote, excessiveOffer)), 403);
-    const proposalId = randomUUID();
+    const proposalId = newIntent();
     const offer = { id: proposalId, requestId: quoteId, buyerId: buyer, producerId: producer,
         status: "PENDING", validUntil, expiresAt: expiry, unitPriceCents: 2400,
         originalUnitPriceCents: 2550, totalCents: 4800, estimatedDays: 2, details: "",
@@ -370,7 +408,7 @@ async function quoteQuantityRegressions() {
         { offer: proposalId, quote: quoteId, price: 2400 });
     const stockPath = `products/${stockTwo.product.id}`;
     await expect(commit(producer, [write(stockPath, { stock: 1 }, { patch: true })]), 403);
-    // A producer may legitimately reserve/reduce availability through another commercial order.
+    // Simula una reserva válida realizada desde otra compra.
     const concurrentCart = { ...stockTwo.cart, quantity: 1, updatedAt: Date.now() };
     const competitor = { ...stockTwo, cart: concurrentCart };
     await expect(commit(buyer, [write(`users/${buyer}/cartItems/${concurrentCart.id}`, concurrentCart,
@@ -385,12 +423,285 @@ async function quoteQuantityRegressions() {
     console.log("Quote quantity: rejects request above stock and stale acceptance; allows quantity within stock.");
 }
 
-async function main() {
-    if (process.argv.includes("--quantity-only")) return quoteQuantityRegressions();
-    if (process.argv.includes("--acceptance-only")) {
-        await acceptanceRegressions();
-        return historicalPrices();
+// Construye una compra que agrupa varias líneas del mismo productor.
+function groupedPurchase(fixtures) {
+    const sorted = [...fixtures].sort((x, y) => x.cart.id.localeCompare(y.cart.id));
+    const lines = sorted.map(({ product, cart }) => ({
+        productId: product.id, productName: product.name, quantity: cart.quantity,
+        unitPriceCents: product.priceCents, cartId: cart.id,
+    }));
+    const order = purchase(sorted[0], { overrides: {
+        sourceId: lines.map(line => line.cartId).join("_"), items: lines,
+        totalCents: lines.reduce((sum, line) => sum + line.quantity * line.unitPriceCents, 0),
+    } });
+    for (const { product, cart } of sorted.slice(1)) {
+        order.writes.push(
+            write("products/" + product.id, { stock: product.stock - cart.quantity,
+                reservedStock: cart.quantity, stockOrderId: order.id }, { patch: true }),
+            { delete: name("users/" + buyer + "/cartItems/" + cart.id) },
+        );
     }
+    for (const { cart } of sorted) {
+        order.writes.push(write("users/" + buyer + "/orderOperations/CART_" + cart.id,
+            { orderId: order.id }, { create: true }));
+    }
+    return order;
+}
+
+// Comprueba pedidos agrupados, reservas, ventas y permisos usando el emulador.
+async function groupedOrderRegressions() {
+    const a = await fixture(3, buyer, 1);
+    const b = await fixture(10, buyer, 1);
+    a.product.priceCents = 8000;
+    b.product.priceCents = 9000;
+    await expect(commit("owner", [a, b].map(({ product }) =>
+        write("products/" + product.id, { priceCents: product.priceCents }, { patch: true }))), 200);
+    const order = groupedPurchase([a, b]);
+    assert.equal(order.order.totalCents, 17000);
+    // Obtiene la ruta del documento que se va a consultar.
+    const path = entry => "products/" + entry.product.id;
+    // Lee el stock disponible y las unidades reservadas del producto de prueba.
+    const inventory = async entry => {
+        const data = (await read(buyer, path(entry))).fields;
+        return [Number(data.stock.integerValue), Number(data.reservedStock?.integerValue ?? 0)];
+    };
+    // Localiza la escritura de inventario que corresponde al producto de prueba.
+    const productWrite = entry => order.writes.find(operation => operation.update?.name === name(path(entry)));
+    await expect(commit("owner", [write(path(b), { stock: 0 }, { patch: true })]), 200);
+    await expect(commit(buyer, order.writes), 403);
+    assert.deepEqual(await inventory(a), [3, 0]);
+    assert.deepEqual(await inventory(b), [0, 0]);
+    await expect(commit("owner", [write(path(b), { stock: 10, ownerId: "different-producer" }, { patch: true })]), 200);
+    await expect(commit(buyer, order.writes), 403);
+    await expect(commit("owner", [write(path(b), { ownerId: producer }, { patch: true })]), 200);
+    await expect(commit(buyer, order.writes.filter(operation => operation !== productWrite(b))), 403);
+    const badPrice = { ...order.order, totalCents: 16999 };
+    await expect(commit(buyer, [write(order.orderPath, badPrice, { create: true, server: ["createdAt", "updatedAt"] }),
+        ...order.writes.slice(1)]), 403);
+    const forgedPrice = {
+        ...order.order,
+        items: order.order.items.map((item, index) => index === 0 ? { ...item, unitPriceCents: item.unitPriceCents - 1 } : item),
+        totalCents: 16999,
+    };
+    await expect(commit(buyer, [write(order.orderPath, forgedPrice, { create: true, server: ["createdAt", "updatedAt"] }),
+        ...order.writes.slice(1)]), 403);
+    const third = await fixture(3, buyer, 1);
+    const fourth = await fixture(3, buyer, 1);
+    await expect(commit(buyer, groupedPurchase([a, b, third, fourth]).writes), 403);
+    assert.deepEqual(await inventory(third), [3, 0]);
+    const three = [await fixture(3), await fixture(3), await fixture(3)];
+    const maximum = groupedPurchase(three);
+    const receiptPath = "users/" + buyer + "/orderOperations/CART_" + maximum.order.items[1].cartId;
+    await expect(commit(buyer, maximum.writes.filter(operation => operation.update?.name !== name(receiptPath))), 403);
+    await expect(commit(buyer, maximum.writes.filter(operation =>
+        operation.delete !== name("users/" + buyer + "/cartItems/" + maximum.order.items[2].cartId))), 403);
+    const middle = three.find(entry => entry.product.id === maximum.order.items[1].productId);
+    await expect(commit("owner", [write(path(middle), { stock: 1 }, { patch: true })]), 200);
+    await expect(commit(buyer, maximum.writes), 403);
+    for (const entry of three) assert.deepEqual(await inventory(entry), [entry === middle ? 1 : 3, 0]);
+    await expect(commit("owner", [write(path(middle), { stock: 3 }, { patch: true })]), 200);
+    await expect(commit(buyer, maximum.writes), 200);
+    assert.equal((await read(buyer, receiptPath)).fields.orderId.stringValue, maximum.id);
+    await expect(commit(buyer, [write("users/" + buyer + "/cartItems/" + middle.cart.id, middle.cart, { create: true })]), 403);
+    const restoreMaximum = three.map(({ product }) => write("products/" + product.id,
+        { stock: 3, reservedStock: 0, stockOrderId: maximum.id }, { patch: true }));
+    await expect(commit(buyer, [...transition(maximum, "PENDING", "CANCELED", buyer), ...restoreMaximum.slice(0, 2)]), 403);
+    await expect(commit(buyer, [...transition(maximum, "PENDING", "CANCELED", buyer), ...restoreMaximum]), 200);
+    for (const entry of three) assert.deepEqual(await inventory(entry), [3, 0]);
+    await expect(commit(buyer, order.writes), 200);
+    await expect(commit(buyer, order.writes.map(({ currentDocument, ...operation }) => operation)), 403);
+    assert.equal((await read(buyer, order.claim)).fields.orderId.stringValue, order.id);
+    assert.deepEqual(await inventory(a), [2, 1]);
+    assert.deepEqual(await inventory(b), [9, 1]);
+    const release = [a, b].map(({ product }) => write("products/" + product.id,
+        { stock: product.stock, reservedStock: 0, stockOrderId: order.id }, { patch: true }));
+    await expect(commit(buyer, transition(order, "PENDING", "CANCELED", buyer, release[0])), 403);
+    await expect(commit(buyer, [...transition(order, "PENDING", "CANCELED", buyer), ...release]), 200);
+    assert.deepEqual(await inventory(a), [3, 0]);
+    assert.deepEqual(await inventory(b), [10, 0]);
+
+    const current = [await fixture(3), await fixture(4), await fixture(5)];
+    const production = groupedPurchase(current);
+    await expect(commit(buyer, production.writes), 200);
+    const confirmed = confirmSales(production);
+    await expect(commit(producer, confirmed.slice(0, -1)), 403);
+    await expect(commit(producer, confirmed), 200);
+    await expect(commit(producer, confirmed), 403);
+    for (const { product, cart } of current) {
+        assert.equal((await read("viewer", "products/" + product.id)).fields.soldUnits.integerValue,
+            String(cart.quantity));
+    }
+    const consume = current.map(({product, cart}) => write("products/" + product.id,
+        { stock: product.stock - cart.quantity, reservedStock: 0, stockOrderId: production.id }, { patch: true }));
+    await expect(commit(producer, [...transition(production, "CONFIRMED", "IN_PRODUCTION", producer), ...consume]), 200);
+    assert.deepEqual(await inventory(current[0]), [1, 0]);
+    assert.deepEqual(await inventory(current[1]), [2, 0]);
+    assert.deepEqual(await inventory(current[2]), [3, 0]);
+
+    await expect(commit("owner", [write("users/" + buyer, {
+        uid: buyer, names: "Sunmy Isabel", surnames: "Torres", email: buyer + "@example.test", phone: "999999999",
+    }, { patch: true, server: ["updatedAt"] })]), 200);
+    // Prepara una opinión de prueba con la puntuación y el destinatario indicados.
+    const review = (lineIndex, stars = 5, authorName = "Sunmy T.") =>
+        ({ lineIndex, authorName, stars, comment: "Opinión ficticia del emulador" });
+    // Prepara la publicación de una opinión con la fecha del servidor.
+    const reviewWrite = (path, fields) => write(path, fields, { server: ["createdAt"] });
+    const producerReviewPath = "publicProducers/" + producer + "/reviews/" + production.id;
+    const producerReview = reviewWrite(producerReviewPath, review(-1));
+    await expect(commit(buyer, [producerReview]), 403);
+    await expect(commit(buyer, [reviewWrite("publicProducers/" + producer + "/reviews/" + order.id, review(-1))]), 403);
+    await expect(commit(producer, transition(production, "IN_PRODUCTION", "SHIPPED", producer)), 200);
+    await expect(commit(buyer, transition(production, "SHIPPED", "DELIVERED", buyer)), 200);
+    const productReviews = production.order.items.map((line, index) => ({
+        path: "products/" + line.productId + "/reviews/" + production.id, index,
+    }));
+    await expect(commit(producer, [producerReview]), 403);
+    await expect(commit("outsider", [producerReview]), 403);
+    await expect(commit(buyer, [reviewWrite(producerReviewPath, review(-1, 6))]), 403);
+    await expect(commit(buyer, [reviewWrite(producerReviewPath, review(-1, 5, "outsider"))]), 403);
+    await expect(commit(buyer, [reviewWrite(producerReviewPath, { ...review(-1), authorId: buyer })]), 403);
+    await expect(request("viewer", "GET", "/users/" + buyer), 403);
+    await expect(commit(buyer, [reviewWrite(productReviews[0].path, review(1))]), 403);
+    await expect(commit(buyer, [producerReview, ...productReviews.map(({ path, index }) =>
+        reviewWrite(path, review(index, 4)))]), 200);
+    await expect(commit(buyer, [producerReview]), 403);
+    await expect(commit(producer, [reviewWrite(productReviews[0].path, review(0, 1))]), 403);
+    assert.equal((await read("viewer", producerReviewPath)).fields.stars.integerValue, "5");
+    assert.equal((await read("viewer", producerReviewPath)).fields.authorName.stringValue, "Sunmy T.");
+    assert.equal((await read("viewer", productReviews[1].path)).fields.stars.integerValue, "4");
+    const aggregation = await expect(request("viewer", "POST", "/" + path(current[0]) + ":runAggregationQuery", {
+        structuredAggregationQuery: {
+            structuredQuery: { from: [{ collectionId: "reviews" }] },
+            aggregations: [{ alias: "total", count: {} }, { alias: "mean", avg: { field: { fieldPath: "stars" } } }],
+        },
+    }), 200);
+    assert.equal(aggregation[0].result.aggregateFields.total.integerValue, "1");
+    assert.equal(aggregation[0].result.aggregateFields.mean.doubleValue, 4);
+
+    const profile = { name: "Productora de prueba", location: "Pisac, Calca, Cusco", productId: a.product.id,
+        photo: "https://res.cloudinary.com/tinkuy/image/upload/profile-test.png" };
+    const publicPath = "publicProducers/" + producer;
+    await expect(request(producer, "GET", "/" + publicPath), 404);
+    await expect(commit(producer, [write("users/" + producer, {
+        uid: producer, names: profile.name, surnames: "", email: producer + "@example.test",
+        phone: "999999999", photoPath: profile.photo,
+    }, { create: true, server: ["createdAt", "updatedAt"] })]), 200);
+    await expect(commit(buyer, [write(publicPath, profile)]), 403);
+    await expect(commit(producer, [write(publicPath, { ...profile, phone: "999999999" })]), 403);
+    await expect(commit(producer, [write(publicPath, profile)]), 200);
+    const fields = (await read(buyer, publicPath)).fields;
+    assert.equal(fields.location.stringValue, profile.location);
+    assert.equal(fields.photo.stringValue, profile.photo);
+    await expect(request(buyer, "GET", "/users/" + producer), 403);
+
+    // Comprueba qué datos de ubicación son privados y cuáles se pueden consultar.
+    {
+        const privatePath = "users/" + producer;
+        const locationFields = {
+            department: "Cusco",
+            province: "Calca",
+            district: "Pisac"
+        };
+
+        await expect(commit(producer, [
+            write(privatePath, locationFields, {
+                patch: true, server: ["updatedAt"]
+            })
+        ]), 200);
+        const saved = (await read(producer, privatePath)).fields;
+        for (const [key, expected] of Object.entries(locationFields)) {
+            assert.equal(saved[key].stringValue, expected);
+        }
+
+        await expect(commit(buyer, [
+            write(privatePath, { district: "Otro" }, {
+                patch: true, server: ["updatedAt"]
+            })
+        ]), 403);
+        await expect(commit(producer, [
+            write(privatePath, { district: "" }, {
+                patch: true, server: ["updatedAt"]
+            })
+        ]), 403);
+
+        const removal = write(privatePath, { names: profile.name }, {
+            patch: true, server: ["updatedAt"]
+        });
+        removal.updateMask.fieldPaths.push("district");
+        await expect(commit(producer, [removal]), 403);
+
+        const publicProfile = { ...profile, ...locationFields };
+        await expect(commit(producer, [write(publicPath, publicProfile)]), 200);
+        const visible = (await read(buyer, publicPath)).fields;
+        for (const [key, expected] of Object.entries(locationFields)) {
+            assert.equal(visible[key].stringValue, expected);
+        }
+        assert.equal(visible.location.stringValue, profile.location);
+
+        await expect(commit(producer, [write(publicPath, profile)]), 403);
+        await expect(commit(producer, [
+            write(publicPath, { ...publicProfile, location: "" })
+        ]), 403);
+        assert.equal("phone" in visible, false);
+        assert.equal("email" in visible, false);
+        await expect(request(buyer, "GET", "/" + privatePath), 403);
+
+        // Guarda la ubicación que usarán los casos siguientes del mismo perfil.
+        Object.assign(profile, locationFields);
+        console.log("Ubicaciones: persistencia, lectura, privacidad y proteccion aprobadas.");
+    }
+
+
+    const retired = await fixture(3);
+    const retiredProduct = path(retired);
+    await expect(commit("owner", [write(retiredProduct, {
+        retired: true, isActive: false, name: "Demo retirada del emulador",
+    }, { patch: true, server: ["updatedAt"] })]), 200);
+    await expect(commit(producer, [write(retiredProduct, { isActive: true },
+        { patch: true, server: ["updatedAt"] })]), 403);
+    await expect(commit(producer, [write(publicPath, { ...profile, productId: retired.product.id })]), 403);
+    assert.equal((await read(buyer, retiredProduct)).fields.isActive.booleanValue, false);
+    const producerCart = await Promise.all(Array.from({ length: 10 }, () =>
+        fixture(4, buyer, 2, "producer-" + randomUUID())));
+    const producerOrders = producerCart.map(entry => purchase(entry));
+    for (const operation of producerOrders) await expect(commit(buyer, operation.writes), 200);
+    assert.equal(new Set(producerOrders.map(operation => operation.order.producerId)).size, 10);
+    for (const entry of producerCart) assert.deepEqual(await inventory(entry), [2, 2]);
+    console.log("Firestore: máximo de tres líneas, diez productores, reservas, recibos y opiniones.");
+}
+
+// Comprueba que las operaciones antiguas no se puedan volver a enviar sin sus recibos.
+async function rejectLegacyReplayWithoutReceipts() {
+    const base = await fixture(3);
+    const cart = { ...base.cart, id: randomUUID() };
+    const cartPath = "users/" + buyer + "/cartItems/" + cart.id;
+    await expect(commit(buyer, [write(cartPath, cart, { create: true })]), 403);
+    await expect(commit("owner", [write(cartPath, cart, { create: true })]), 200);
+    await expect(commit(buyer, [write(cartPath, { quantity: 1 }, { patch: true })]), 403);
+    const abandoned = purchase({ product: base.product, cart });
+    await expect(commit(buyer, abandoned.writes), 403);
+    await expect(request("owner", "GET", "/" + abandoned.claim), 404);
+    const timestamp = Date.now();
+    const quoteId = newIntent();
+    const data = { id: quoteId, buyerId: buyer, producerId: producer, productId: base.product.id,
+        quantity: 1, details: "", status: "PENDING", activeProposalId: null, createdAt: timestamp, updatedAt: timestamp };
+    const oldQuoteId = randomUUID();
+    await expect(commit(buyer, [write("quoteRequests/" + oldQuoteId, { ...data, id: oldQuoteId })]), 403);
+    await expect(commit(buyer, [write("quoteRequests/" + quoteId, data)]), 200);
+    const offerId = newIntent();
+    const offer = { id: offerId, requestId: quoteId, buyerId: buyer, producerId: producer,
+        status: "PENDING", validUntil: "2098-12-31", expiresAt: new Date("2099-01-01T05:00:00Z"),
+        unitPriceCents: 2400, originalUnitPriceCents: 2550, totalCents: 2400, estimatedDays: 2,
+        details: "", createdAt: timestamp, updatedAt: timestamp };
+    const oldOfferId = randomUUID();
+    await expect(commit(producer, proposalWrites(quoteId, { ...offer, id: oldOfferId })), 403);
+    await expect(commit(producer, proposalWrites(quoteId, offer)), 200);
+    console.log("Barrera comercial: rechazados carrito, cotización, propuesta y pedido anteriores sin depender de recibos.");
+}
+
+// Ejecuta los casos comerciales en Firestore Emulator y permite seleccionar las comprobaciones más específicas.
+async function main() {
+    await rejectLegacyReplayWithoutReceipts();
     const profilePath = `users/${buyer}`;
     const profile = { uid: buyer, names: "Ana", surnames: "Pérez", email: buyer + "@example.test", phone: "" };
     const profileWrite = write(profilePath, profile, { create: true, server: ["createdAt", "updatedAt"] });
@@ -404,6 +715,13 @@ async function main() {
     await expect(commit(buyer, [write(profilePath, { phone: "123" }, { patch: true, server: ["updatedAt"] })]), 200);
     await expect(commit(buyer, [write(profilePath, { legacyNote: "alterado" },
         { patch: true, server: ["updatedAt"] })]), 403);
+
+    await groupedOrderRegressions();
+    if (process.argv.includes("--quantity-only")) return quoteQuantityRegressions();
+    if (process.argv.includes("--acceptance-only")) {
+        await acceptanceRegressions();
+        return historicalPrices();
+    }
 
     const categoryPath = "categories/textiles";
     await expect(commit("owner", [write(categoryPath, { id: "textiles", name: "Textiles", description: "",
@@ -424,7 +742,7 @@ async function main() {
     await expect(commit(producer, [write(productPath, { description: "Tejido a mano" },
         { patch: true, server: ["updatedAt"] })]), 200);
 
-    const cartId = randomUUID();
+    const cartId = newIntent();
     const cartPath = `users/${buyer}/cartItems/${cartId}`;
     const line = { id: cartId, userId: buyer, productId: id, quantity: 1, updatedAt: Date.now() };
     await expect(commit(buyer, [write(cartPath, { ...line, quantity: 1000 })]), 403);
@@ -506,16 +824,17 @@ async function main() {
     await expect(commit(buyer, [write(order.orderPath, { producerId: "forged" }, { patch: true })]), 403);
     await expect(commit(buyer, transition(order, "PENDING", "CONFIRMED", buyer)), 403);
     await expect(commit(buyer, transition(order, "PENDING", "CANCELED", buyer)), 403);
-    await expect(commit(producer, transition(order, "PENDING", "CONFIRMED", producer)), 200);
+    await expect(commit(producer, confirmSales(order)), 200);
     assert.equal((await read(buyer, `products/${base.product.id}`)).fields.stock.integerValue, "1");
-    const restock = write(`products/${base.product.id}`, { stock: 3, stockOrderId: order.id, reservedStock: 0 }, { patch: true });
+    const restock = write(`products/${base.product.id}`, { stock: 3, stockOrderId: order.id, reservedStock: 0, soldUnits: 0 }, { patch: true });
     await expect(commit(buyer, transition(order, "CONFIRMED", "CANCELED", buyer, restock)), 200);
     await expect(commit(buyer, [restock]), 403);
     await expect(commit(buyer, transition(order, "CONFIRMED", "CANCELED", buyer, restock)), 403);
     assert.equal((await read(buyer, `products/${base.product.id}`)).fields.stock.integerValue, "3");
+    assert.equal((await read("viewer", `products/${base.product.id}`)).fields.soldUnits.integerValue, "0");
 
     const limited = await fixture(2);
-    const secondCart = { ...limited.cart, id: randomUUID(), userId: "second-buyer" };
+    const secondCart = { ...limited.cart, id: newIntent(), userId: "second-buyer" };
     await expect(commit("owner", [write(`users/${secondCart.userId}/cartItems/${secondCart.id}`, secondCart)]), 200);
     const concurrent = await Promise.all([
         placeCartOrder(limited, randomUUID()),
@@ -532,7 +851,7 @@ async function main() {
     await expect(commit(buyer, purchase(valid.base, { offer: valid.offer, quote: valid.quote, price: 2400 }).writes), 403);
     const old = await proposalFixture(new Date("2000-01-02T05:00:00Z"), "2000-01-01");
     await expect(commit(buyer, purchase(old.base, { offer: old.offer, quote: old.quote, price: 2400 }).writes), 403);
-    const invalidExpiryId = randomUUID();
+    const invalidExpiryId = newIntent();
     const createdAt = Date.now();
     await expect(commit(producer, [write(`proposals/${invalidExpiryId}`, {
         id: invalidExpiryId, requestId: old.quote, buyerId: buyer, producerId: producer,
@@ -546,11 +865,11 @@ async function main() {
     await expect(commit(buyer, [write(`proposals/${withoutExpiry.id}`, { status: "REJECTED" }, { patch: true })]), 403);
 
     const retry = await proposalFixture(new Date("2099-01-01T05:00:00Z"), "2098-12-31");
-    const replacement = { ...retry.offerDocument, id: randomUUID(), details: "Tejido a medida" };
+    const replacement = { ...retry.offerDocument, id: newIntent(), details: "Tejido a medida" };
     await expect(commit(producer, proposalWrites(retry.quote, replacement)), 403);
     await expect(commit(buyer, [write(`proposals/${retry.offer}`, { status: "REJECTED" }, { patch: true })]), 200);
     await expect(commit(producer, proposalWrites(retry.quote, { ...replacement, details: "a".repeat(1001) })), 403);
-    // An unsent operation keeps its UUID across a simulated loss of connectivity.
+    // Conserva el mismo UUID para reintentar la operación después del corte simulado.
     const offline = new AbortController();
     offline.abort();
     await assert.rejects(fetch(`${url}:commit`, {
@@ -561,7 +880,7 @@ async function main() {
     assert.equal((await read(buyer, `quoteRequests/${retry.quote}`)).fields.activeProposalId.stringValue, retry.offer);
     const competing = await Promise.all([
         commit(producer, proposalWrites(retry.quote, replacement)),
-        commit(producer, proposalWrites(retry.quote, { ...replacement, id: randomUUID() })),
+        commit(producer, proposalWrites(retry.quote, { ...replacement, id: newIntent() })),
     ]);
     assert.equal(competing.filter(result => result.status === 200).length, 1);
     const linked = (await read(buyer, `quoteRequests/${retry.quote}`)).fields.activeProposalId.stringValue;
@@ -571,6 +890,7 @@ async function main() {
     const lifecycle = purchase(retry.base, { offer: linked, quote: retry.quote, price: 2400 });
     await expect(commit(buyer, lifecycle.writes), 200);
     const lifecycleStock = `products/${retry.base.product.id}`;
+    // Lee el stock disponible y las unidades reservadas del producto de prueba.
     const stockState = async () => {
         const item = (await read(producer, lifecycleStock)).fields;
         return [Number(item.stock.integerValue), Number(item.reservedStock.integerValue)];
@@ -579,7 +899,7 @@ async function main() {
     assert.equal((await read(buyer, lifecycle.claim)).fields.orderId.stringValue, lifecycle.id);
     await expect(commit(buyer, purchase(retry.base, { offer: linked, quote: retry.quote, price: 2400 }).writes), 403);
     await expect(commit(buyer, transition(lifecycle, "PENDING", "CONFIRMED", buyer)), 403);
-    await expect(commit(producer, transition(lifecycle, "PENDING", "CONFIRMED", producer)), 200);
+    await expect(commit(producer, confirmSales(lifecycle)), 200);
     assert.deepEqual(await stockState(), [1, 2]);
     const consume = write(lifecycleStock, { reservedStock: 0, stockOrderId: lifecycle.id }, { patch: true });
     await expect(commit(producer, transition(lifecycle, "CONFIRMED", "IN_PRODUCTION", producer, consume)), 200);
@@ -598,9 +918,9 @@ async function main() {
         assert.deepEqual(sorted.map(event => event.fields.actorId.stringValue),
             [buyer, producer, producer, producer, buyer]);
     }
-    await expect(commit(producer, proposalWrites(retry.quote, { ...replacement, id: randomUUID() })), 403);
+    await expect(commit(producer, proposalWrites(retry.quote, { ...replacement, id: newIntent() })), 403);
     await expect(commit(producer, proposalWrites(old.quote, {
-        ...replacement, id: randomUUID(), requestId: old.quote,
+        ...replacement, id: newIntent(), requestId: old.quote,
     })), 200);
 
     const historicalOffer = await proposalFixture(new Date("2099-01-01T05:00:00Z"), "2098-12-31");
@@ -616,7 +936,7 @@ async function main() {
         quantity: 2, details: "", status: "PENDING", createdAt: Date.now(), updatedAt: Date.now(),
     })]), 200);
     await expect(commit(producer, proposalWrites(unreviewed, {
-        ...replacement, id: randomUUID(), requestId: unreviewed,
+        ...replacement, id: newIntent(), requestId: unreviewed,
     })), 403);
 
     const inventory = await fixture(8);
@@ -635,6 +955,7 @@ async function main() {
     const path = `products/${inventory.product.id}`;
     assert.equal((await read(buyer, path)).fields.stock.integerValue, "14");
     const pending = { orderPath: `orders/${inventoryOrder}` };
+    // Intenta cancelar la compra mientras controla la versión del inventario.
     const cancellation = async () => {
         for (let attempt = 0; attempt < 5; attempt++) {
             const current = await read(buyer, path);
@@ -653,7 +974,7 @@ async function main() {
     const cappedOrder = purchase(capped);
     await expect(commit(buyer, cappedOrder.writes), 200);
     await expect(commit(producer, adjustment(capped.product, randomUUID(), 2147483645, 1)), 403);
-    await expect(commit(producer, transition(cappedOrder, "PENDING", "CONFIRMED", producer)), 200);
+    await expect(commit(producer, confirmSales(cappedOrder)), 200);
     await expect(commit(producer, transition(cappedOrder, "CONFIRMED", "IN_PRODUCTION", producer)), 403);
     const cappedPath = `products/${capped.product.id}`;
     await expect(commit(producer, transition(cappedOrder, "CONFIRMED", "IN_PRODUCTION", producer,
@@ -671,6 +992,7 @@ async function main() {
         write(`users/${buyer}/orderOperations/CART_old-cart`, { orderId: legacyId }),
         write(legacyProductPath, { reservedStock: 2 }, { patch: true })]), 200);
     await read(buyer, `orders/${legacyId}`);
+    // Consulta la colección del emulador aplicando el filtro solicitado.
     const query = (uid, collectionId, where) => request(uid, "POST", ":runQuery", {
         structuredQuery: { from: [{ collectionId }], ...(where ? { where } : {}) }
     });

@@ -50,6 +50,7 @@ import com.proyecto.myapplicationtinkuy.ui.theme.Muted
 import com.proyecto.myapplicationtinkuy.ui.theme.TinkuyGreen
 
 @Composable
+// Muestra los pedidos de la cuenta y permite abrir su seguimiento.
 internal fun OrdersScreen(
     orders: List<ShopOrder>,
     filter: OrderFilter,
@@ -101,6 +102,7 @@ internal fun OrdersScreen(
 }
 
 @Composable
+// Muestra los filtros disponibles para el historial de pedidos.
 private fun OrderFilters(
     active: OrderFilter,
     onFilter: (OrderFilter) -> Unit,
@@ -157,6 +159,7 @@ private fun OrderFilters(
 }
 
 @Composable
+// Muestra un pedido con su estado, sus datos principales y el acceso al seguimiento.
 private fun OrderCard(order: ShopOrder, onOpen: () -> Unit) {
     Card(
         onClick = onOpen,
@@ -236,6 +239,7 @@ private fun OrderCard(order: ShopOrder, onOpen: () -> Unit) {
 }
 
 @Composable
+// Muestra el mensaje cuando la cuenta no tiene pedidos para el filtro elegido.
 private fun OrdersEmpty(filter: OrderFilter) {
     Column(
         Modifier

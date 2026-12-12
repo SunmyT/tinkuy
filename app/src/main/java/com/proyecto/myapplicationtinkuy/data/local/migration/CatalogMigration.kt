@@ -2,16 +2,8 @@ package com.proyecto.myapplicationtinkuy.data.local.migration
 
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-/**
- * Migración 8 -> 9 del catálogo. Paso 1 de la tarea de Ana:
- *  - nueva tabla categories (id, name, description, is_active, updated_at) con las tres categorías actuales;
- *  - products gana owner_id, category_id, stock, unit e is_active (campos del contrato de Firestore).
- *
- * Los productos existentes quedan sin productor ("unassigned"), con stock 20 y unidad "unidad" (los valores
- * que el catálogo de ejemplo ya mostraba) y activos. category_id sale del nombre de categoría actual.
- * Se recrea products (en vez de ALTER TABLE ADD COLUMN) para que quede idéntica a la Entity, sin valores
- * por defecto. Ninguna otra tabla tiene claves foráneas hacia products.
- */
+// Agrega las categorías y los datos de catálogo al migrar a Room 9.
+// Los productos antiguos quedan sin productor asignado y conservan los valores de stock y unidad de ese esquema.
 internal fun migrateCatalogToV9(db: SupportSQLiteDatabase) {
     db.execSQL("""
         CREATE TABLE categories (
@@ -22,7 +14,7 @@ internal fun migrateCatalogToV9(db: SupportSQLiteDatabase) {
             updated_at INTEGER NOT NULL
         )
     """.trimIndent())
-    // Deben coincidir con seedCategories() (data/mapper/CategoryMapper.kt).
+    // Conserva las categorías de este esquema para que los productos migrados mantengan sus referencias.
     db.execSQL("""
         INSERT INTO categories (id, name, description, is_active, updated_at) VALUES
             ('textiles', 'Textiles', 'Productos de textiles', 1, 0),

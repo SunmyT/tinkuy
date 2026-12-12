@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.sp
 import com.proyecto.myapplicationtinkuy.ui.theme.TinkuyGreen
 
 @Composable
+// Muestra el formulario inicial de registro.
 fun RegisterScreen(
     onBack: () -> Unit,
     onNext: (name: String, surname: String, email: String, phone: String) -> Unit
@@ -128,7 +129,6 @@ fun RegisterScreen(
             },
             modifier = Modifier.fillMaxWidth(),
             label = { Text("Teléfono") },
-            placeholder = { Text("999999999") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(
                 keyboardType = KeyboardType.Phone
@@ -162,6 +162,7 @@ fun RegisterScreen(
 }
 
 @Composable
+// Muestra un mensaje de error asociado a un formulario o acción.
 private fun ErrorText(message: String) {
     Text(
         text = message,

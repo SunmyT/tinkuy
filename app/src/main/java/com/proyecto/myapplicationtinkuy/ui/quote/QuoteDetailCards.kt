@@ -47,6 +47,7 @@ import com.proyecto.myapplicationtinkuy.ui.theme.TinkuyGreen
 import java.time.LocalDate
 
 @Composable
+// Muestra los datos principales de la solicitud seleccionada.
 internal fun QuoteDetailHeader(
     title: String,
     createdAt: Long,
@@ -74,6 +75,7 @@ internal fun QuoteDetailHeader(
 }
 
 @Composable
+// Muestra el producto que se va a cotizar junto con sus datos principales.
 internal fun QuoteProductCard(product: CatalogProduct?, quote: ShopQuote?, quantity: Int?) = CommerceCard {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         val photo = Modifier.size(68.dp).clip(RoundedCornerShape(10.dp))
@@ -92,11 +94,13 @@ internal fun QuoteProductCard(product: CatalogProduct?, quote: ShopQuote?, quant
     }
 }
 
+// Calcula el cambio de precio de la propuesta con los importes guardados.
 internal fun Proposal.priceComparison(quantity: Int?) = (quantity ?: if (unitPriceCents > 0 && totalCents % unitPriceCents == 0L) {
     (totalCents / unitPriceCents).takeIf { it in 1..Int.MAX_VALUE }?.toInt()
 } else null)?.let { comparePrices(originalUnitPriceCents, unitPriceCents, it) }
 
 @Composable
+// Muestra los importes y la comparación de precios de una propuesta.
 internal fun ProposalPriceCard(proposal: Proposal, quantity: Int?, producerView: Boolean, canDecide: Boolean) = CommerceCard {
     DetailTitle("Resumen económico")
     val comparison = proposal.priceComparison(quantity)
@@ -123,6 +127,7 @@ internal fun ProposalPriceCard(proposal: Proposal, quantity: Int?, producerView:
 }
 
 @Composable
+// Muestra las condiciones y los detalles guardados de la propuesta.
 internal fun ProposalConditionsCard(proposal: Proposal, requestDetails: String?) {
     val expiry = runCatching { LocalDate.parse(proposal.validUntil) }.getOrNull()
     val details = proposal.details?.takeIf { it.isNotBlank() }
@@ -141,12 +146,14 @@ internal fun ProposalConditionsCard(proposal: Proposal, requestDetails: String?)
 }
 
 @Composable
+// Muestra las notas que escribió el comprador en su solicitud.
 internal fun RequestNotesCard(notes: String) {
     if (notes.isBlank()) return
     CommerceCard { DetailValue(AppIcon.Clipboard, "Observaciones de la solicitud", notes) }
 }
 
 @Composable
+// Muestra las acciones correspondientes al estado y al papel de la cuenta.
 internal fun ProposalDetailActions(enabled: Boolean, accept: () -> Unit, reject: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Button(onClick = accept, enabled = enabled, modifier = Modifier.fillMaxWidth(),
@@ -163,12 +170,14 @@ internal fun ProposalDetailActions(enabled: Boolean, accept: () -> Unit, reject:
 }
 
 @Composable
+// Presenta el título de un bloque de información del producto.
 private fun DetailTitle(text: String) {
     Text(text, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium,
         fontWeight = FontWeight.SemiBold)
 }
 
 @Composable
+// Presenta un dato del producto junto a su etiqueta.
 private fun DetailValue(icon: AppIcon, label: String, value: String) {
     Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         TinkuyIcon(icon, Modifier.size(18.dp), tint = TinkuyGreen)

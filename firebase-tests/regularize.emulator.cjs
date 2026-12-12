@@ -12,19 +12,29 @@ const db = client(project, true, true)
 const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST
 assert.match(authHost ?? '', /^127\.0\.0\.1:\d{1,5}$/)
 const firestore = `http://${process.env.FIRESTORE_EMULATOR_HOST}/v1/${db.path}`
+// Representa un texto con el tipo requerido por Firestore.
 const S = stringValue => ({ stringValue })
+// Representa un entero con el tipo requerido por Firestore.
 const I = value => ({ integerValue: String(value) })
+// Representa un booleano con el tipo requerido por Firestore.
 const B = booleanValue => ({ booleanValue })
+// Representa un mapa con el tipo requerido por Firestore.
 const object = fields => ({ mapValue: { fields } })
+// Representa un arreglo con el tipo requerido por Firestore.
 const list = values => ({ arrayValue: { values } })
+// Prepara un documento del caso de prueba con sus campos tipados.
 const doc = (path, fields) => ({ name: `${db.path}/${path}`, fields })
 const cli = join(__dirname, 'regularize.cjs')
 const args = [cli, '--project', project, '--emulator']
+// Construye los argumentos que necesita una aplicación de cambios con respaldo y huella del plan.
 const apply = (plan, backup) => ['--mode', 'apply', '--confirm', project, '--backup', backup,
   '--at', plan.timestamp, '--expect', plan.fingerprint]
+// Ejecuta el comando de prueba y captura el resultado.
 const run = (...options) => JSON.parse(execFileSync(process.execPath, [...args, ...options], { encoding: 'utf8' }))
+// Comprueba que una operación inválida se rechace en el caso de prueba.
 const reject = (...options) => assert.notEqual(spawnSync(process.execPath, [...args, ...options]).status, 0)
 
+// Crea la cuenta de prueba y devuelve los datos que necesita la simulación.
 async function signUp(label) {
   const response = await fetch(`http://${authHost}/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -34,6 +44,7 @@ async function signUp(label) {
   return response.json()
 }
 
+// Comprueba en el emulador las restricciones, el respaldo y la restauración del proceso de regularización.
 async function main() {
   const [buyer, producer, outsider] = await Promise.all(['buyer', 'producer', 'outsider'].map(signUp))
   const profile = `users/${buyer.localId}`

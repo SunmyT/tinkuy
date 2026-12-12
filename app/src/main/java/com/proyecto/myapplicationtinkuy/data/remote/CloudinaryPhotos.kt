@@ -16,9 +16,11 @@ internal object CloudinaryPhotos {
         PROFILE(BuildConfig.CLOUDINARY_PROFILES_PRESET)
     }
 
+    // Comprueba que esté configurada la carga de imágenes para el destino indicado.
     fun configured(destination: Destination): Boolean =
         !BuildConfig.FIREBASE_EMULATORS && BuildConfig.CLOUDINARY_CLOUD.isNotBlank() && destination.preset.isNotBlank()
 
+    // Carga una imagen válida a Cloudinary y comprueba la dirección de la imagen devuelta.
     suspend fun upload(context: Context, image: Uri, destination: Destination): String = withContext(Dispatchers.IO) {
         check(configured(destination)) { "La carga de imágenes todavía no está configurada." }
         val resolver = context.contentResolver
@@ -46,6 +48,7 @@ internal object CloudinaryPhotos {
             connection.doOutput = true
             connection.setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
             connection.outputStream.use { output ->
+                // Añade una sección del formulario que se envía al subir una imagen.
                 fun part(text: String) = output.write(text.toByteArray(Charsets.UTF_8))
                 part("--$boundary\r\nContent-Disposition: form-data; name=\"upload_preset\"\r\n\r\n")
                 part("${destination.preset}\r\n")

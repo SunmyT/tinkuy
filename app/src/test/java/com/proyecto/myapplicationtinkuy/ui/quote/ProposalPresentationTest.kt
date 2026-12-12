@@ -12,6 +12,7 @@ import org.junit.Test
 
 class ProposalPresentationTest {
     @Test
+    // Comprueba que se puedan ingresar precios en soles sin redondeo.
     fun acceptsPricesInSolesWithoutRounding() {
         assertEquals(2550L, proposalPriceCents("25,50"))
         assertEquals(2550L, proposalPriceCents("25.50"))
@@ -24,6 +25,7 @@ class ProposalPresentationTest {
     }
 
     @Test
+    // Comprueba que una propuesta vigente o aceptada impida una segunda respuesta.
     fun validPendingOrAcceptedProposalBlocksAnotherResponse() {
         val today = LocalDate.of(2026, 12, 8)
         val pending = Proposal("id", "request", "buyer", "seller", 1000, 3000, 2,

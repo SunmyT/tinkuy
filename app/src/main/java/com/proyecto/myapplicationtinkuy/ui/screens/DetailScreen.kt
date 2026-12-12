@@ -10,7 +10,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Divider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -26,25 +25,27 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.proyecto.myapplicationtinkuy.AppIcon
-import com.proyecto.myapplicationtinkuy.ProducerImages
+import com.proyecto.myapplicationtinkuy.ProducerPhoto
 import com.proyecto.myapplicationtinkuy.ui.components.BlackButton
 import com.proyecto.myapplicationtinkuy.Screen
 import com.proyecto.myapplicationtinkuy.TinkuyIcon
-import com.proyecto.myapplicationtinkuy.ui.components.Avatar
 import com.proyecto.myapplicationtinkuy.ui.components.Page
 import com.proyecto.myapplicationtinkuy.ui.components.Thumb
 import com.proyecto.myapplicationtinkuy.ui.theme.AppBackground
 import com.proyecto.myapplicationtinkuy.ui.theme.Ink
-import com.proyecto.myapplicationtinkuy.ui.theme.Line
 import com.proyecto.myapplicationtinkuy.ui.theme.Muted
 import com.proyecto.myapplicationtinkuy.ui.theme.TinkuyGreen
 
 @Composable
+// Muestra la información del producto, su productor y las acciones disponibles.
 internal fun DetailScreen(
     product: CatalogProduct,
+    producerProfile: com.proyecto.myapplicationtinkuy.data.remote.PublicProducer?,
+    reviews: com.proyecto.myapplicationtinkuy.data.remote.OrderReviewsRemote?,
     canTrade: Boolean,
     canAdd: Boolean,
     go: (Screen) -> Unit,
+    openProducer: () -> Unit,
     back: () -> Unit,
     isFavorite: Boolean,
     canToggleFavorite: Boolean,
@@ -57,14 +58,12 @@ internal fun DetailScreen(
     Box(
         modifier = Modifier.fillMaxSize()
     ) {
-        // Contenido desplazable
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(bottom = 82.dp)
         ) {
-            // Imagen del producto
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -125,7 +124,6 @@ internal fun DetailScreen(
                 )
             }
 
-            // Información del producto
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -141,7 +139,6 @@ internal fun DetailScreen(
                         vertical = 20.dp
                     )
             ) {
-                // Nombre y valoración
                 Row(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -153,12 +150,10 @@ internal fun DetailScreen(
                         fontWeight = FontWeight.Medium
                     )
 
-                    if (!product.hasIdentifiedOwner) Text("Producto de muestra", fontSize = 10.sp, color = Muted)
                 }
 
                 Spacer(Modifier.height(4.dp))
 
-                // Precio
                 Row(
                     verticalAlignment = Alignment.Bottom
                 ) {
@@ -169,8 +164,8 @@ internal fun DetailScreen(
                         fontWeight = FontWeight.Medium
                     )
 
-                    Text(
-                        text = " por ${product.unit.ifBlank { "unidad" }}",
+                    if (product.unit.isNotBlank()) Text(
+                        text = " por " + product.unit,
                         modifier = Modifier.padding(bottom = 3.dp),
                         fontSize = 10.sp,
                         color = Muted
@@ -187,7 +182,6 @@ internal fun DetailScreen(
 
                 Spacer(Modifier.height(7.dp))
 
-                // Descripción
                 Text(
                     text = product.description,
                     fontSize = 11.sp,
@@ -196,28 +190,17 @@ internal fun DetailScreen(
 
                 Spacer(Modifier.height(16.dp))
 
-                // Información del productor
+                val producerName = producerProfile?.name.orEmpty().ifBlank { product.producer.ifBlank { "Productor" } }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
                         .background(AppBackground)
-                        .clickable {
-                            go(Screen.Producer)
-                        }
+                        .clickable(enabled = product.hasIdentifiedOwner, onClick = openProducer)
                         .padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Image(
-                        painter = painterResource(
-                            id = ProducerImages.defaultImage
-                        ),
-                        contentDescription = "Foto del productor ${product.producer}",
-                        modifier = Modifier
-                            .size(42.dp)
-                            .clip(CircleShape),
-                        contentScale = ContentScale.Crop
-                    )
+                    ProducerPhoto(producerName, producerProfile, Modifier.size(42.dp).clip(CircleShape))
 
                     Column(
                         modifier = Modifier
@@ -233,62 +216,23 @@ internal fun DetailScreen(
                         Spacer(Modifier.height(3.dp))
 
                         Text(
-                            text = product.producer,
+                            text = producerName,
                             fontSize = 12.sp,
                             color = Ink,
                             fontWeight = FontWeight.Medium
                         )
 
-                        Text(
-                            text = product.region,
-                            fontSize = 10.sp,
-                            color = Muted
-                        )
+                        producerProfile?.district?.let { Text(it, fontSize = 10.sp, color = Muted) }
                     }
                 }
 
                 Spacer(Modifier.height(20.dp))
-
-                if (!product.hasIdentifiedOwner) {
-                Text(
-                    text = "Opiniones de muestra",
-                    fontSize = 15.sp,
-                    color = Ink,
-                    fontWeight = FontWeight.Medium
-                )
-
-                Spacer(Modifier.height(8.dp))
-
-                Divider(
-                    color = Line,
-                    thickness = 1.dp
-                )
-
-                ReviewItem(
-                    name = "Jane Doe",
-                    comment = "Excelente calidad y acabado."
-                )
-
-                ReviewItem(
-                    name = "María López",
-                    comment = "El producto llegó en buen estado."
-                )
-
-                ReviewItem(
-                    name = "Carlos Ruiz",
-                    comment = "Muy buen trabajo artesanal."
-                )
-
-                ReviewItem(
-                    name = "Ana Torres",
-                    comment = "Me gustó mucho el diseño."
-                )
-
-                ReviewItem(
-                    name = "Pedro García",
-                    comment = "Buen producto y buena presentación."
-                )
+                if (reviews != null && product.hasIdentifiedOwner) {
+                    com.proyecto.myapplicationtinkuy.ui.components.PublicReviews(
+                        reviews, com.proyecto.myapplicationtinkuy.data.remote.ReviewTarget(product.id, 0)
+                    )
                 }
+
 
                 if (actionError != null) {
                     Text(actionError, color = androidx.compose.material3.MaterialTheme.colorScheme.error)
@@ -310,8 +254,7 @@ internal fun DetailScreen(
         ) {
             if (!canTrade) {
                 Text(
-                    if (product.hasIdentifiedOwner) "Este producto no está disponible para comprar desde esta cuenta."
-                    else "Producto de muestra: no admite compras ni cotizaciones.",
+                    "Este producto no está disponible para comprar desde esta cuenta.",
                     color = Muted, fontSize = 12.sp
                 )
             } else {
@@ -332,54 +275,4 @@ internal fun DetailScreen(
             }
         }
     }
-}
-
-// Componente de opinión
-@Composable
-private fun ReviewItem(
-    name: String,
-    comment: String
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 10.dp),
-        verticalAlignment = Alignment.Top
-    ) {
-        Avatar(
-            modifier = Modifier.size(32.dp)
-        )
-
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(start = 10.dp)
-        ) {
-            Text(
-                text = name,
-                fontSize = 12.sp,
-                color = Ink,
-                fontWeight = FontWeight.Medium
-            )
-
-            Spacer(Modifier.height(4.dp))
-
-            Text(
-                text = comment,
-                fontSize = 10.sp,
-                color = Muted
-            )
-        }
-
-        Text(
-            text = "★ ★ ★ ★ ★",
-            fontSize = 10.sp,
-            color = Ink
-        )
-    }
-
-    Divider(
-        color = Line,
-        thickness = 0.7.dp
-    )
 }

@@ -2,6 +2,7 @@ package com.proyecto.myapplicationtinkuy.data.local.migration
 
 import androidx.sqlite.db.SupportSQLiteDatabase
 
+// Migra los perfiles y sus preferencias conservando la cuenta propietaria.
 internal fun migrateBuyerProfiles(db: SupportSQLiteDatabase) {
     db.execSQL("ALTER TABLE buyer_profiles ADD COLUMN names TEXT")
     db.execSQL("ALTER TABLE buyer_profiles ADD COLUMN surnames TEXT")

@@ -7,6 +7,7 @@ import org.junit.Test
 
 class RemoteTimeTest {
     @Test
+    // Comprueba que las fechas numéricas y los objetos Timestamp se normalicen igual.
     fun normalizesNumericDatesAndTimestamp() {
         val millis = 1_760_245_200_000L
         assertEquals(millis, remoteMillis(millis / 1000))
@@ -16,6 +17,7 @@ class RemoteTimeTest {
     }
 
     @Test
+    // Comprueba que se descarten las fechas ausentes o que tienen un formato desconocido.
     fun rejectsMissingAndUnrecognizedDates() {
         assertNull(remoteMillis(null))
         assertNull(remoteMillis("2025-10-12"))

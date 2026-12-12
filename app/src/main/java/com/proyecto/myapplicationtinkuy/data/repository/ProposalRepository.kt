@@ -18,14 +18,17 @@ import com.proyecto.myapplicationtinkuy.model.quote.blocksNewProposal
 import kotlinx.coroutines.flow.map
 
 internal interface ProposalRepository {
+    // Observa las propuestas que recibió el comprador.
     fun observeByBuyer(buyerId: String): Flow<List<Proposal>>
+    // Observa las propuestas o pedidos asociados al productor indicado.
     fun observeByProducer(producerId: String): Flow<List<Proposal>>
 
-    /** La crea el productor. Queda PENDING_CREATE hasta sincronizar. */
+    // Guarda una propuesta nueva si la solicitud puede recibir otra respuesta.
     suspend fun create(userId: String, proposal: Proposal)
 
-    /** Solo la compradora, y solo si la propuesta sigue vigente. */
+    // Guarda la decisión de aceptar una propuesta vigente.
     suspend fun accept(userId: String, proposalId: String): Proposal
+    // Guarda el rechazo de una propuesta que todavía puede decidir el comprador.
     suspend fun reject(userId: String, proposalId: String): Proposal
 }
 
@@ -44,12 +47,15 @@ internal class RoomProposalRepository(
     private val database: AppDatabase
 ) : ProposalRepository {
 
+    // Observa las propuestas que recibió el comprador.
     override fun observeByBuyer(buyerId: String): Flow<List<Proposal>> =
         dao.observeByBuyer(buyerId).map { rows -> rows.map { it.toModel() } }
 
+    // Observa las propuestas o pedidos asociados al productor indicado.
     override fun observeByProducer(producerId: String): Flow<List<Proposal>> =
         dao.observeByProducer(producerId).map { rows -> rows.map { it.toModel() } }
 
+    // Guarda una propuesta nueva si la solicitud puede recibir otra respuesta.
     override suspend fun create(userId: String, proposal: Proposal) {
         require(userId.isNotBlank() && proposal.id.isNotBlank() && proposal.requestId.isNotBlank())
         require(userId == proposal.producerId) { "Solo el productor puede enviar la propuesta." }
@@ -79,12 +85,15 @@ internal class RoomProposalRepository(
         onChange(userId)
     }
 
+    // Guarda la decisión de aceptar una propuesta vigente.
     override suspend fun accept(userId: String, proposalId: String) =
         decide(userId, proposalId, ProposalStatus.ACCEPTED)
 
+    // Guarda el rechazo de una propuesta que todavía puede decidir el comprador.
     override suspend fun reject(userId: String, proposalId: String) =
         decide(userId, proposalId, ProposalStatus.REJECTED)
 
+    // Aplica la decisión del comprador si la propuesta todavía se puede responder.
     private suspend fun decide(userId: String, proposalId: String, newStatus: ProposalStatus): Proposal {
         require(userId.isNotBlank() && proposalId.isNotBlank())
 

@@ -1,39 +1,73 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    // Comprueba que la solicitud tenga una cuenta autenticada.
     function signedIn() { return request.auth != null; }
+    // Comprueba que el UID de la solicitud coincida con el del propietario.
     function owns(uid) { return signedIn() && request.auth.uid == uid; }
+    // Autoriza la consulta solo al comprador o al productor asociado al registro.
     function participant(data) {
       return owns(data.get('buyerId', '')) || owns(data.get('producerId', ''));
     }
+    // Comprueba que el documento tenga exactamente los campos esperados.
     function exact(data, keys) { return data.keys().hasAll(keys) && data.keys().hasOnly(keys); }
+    // Comprueba que un valor sea texto y respete la longitud permitida.
     function bounded(value, limit) { return value is string && value.size() <= limit; }
+    // Valida el formato UUID de un identificador.
     function uuid(id) {
       return id is string && id.matches('^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$');
     }
+    // Reconoce las operaciones comerciales nuevas e impide reenviar las antiguas.
+    function commercialId(id) {
+      return id is string && id.matches('^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-8[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$');
+    }
+    // Comprueba que la fecha en milisegundos esté dentro del intervalo admitido.
     function epochMillis(value) {
       return value is int && value >= 946684800000 && value <= 4102444800000;
     }
+    // Comprueba que una edición conserve los campos protegidos.
     function immutable(fields) {
       return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
     }
+    // Valida que el perfil tenga los datos requeridos y pertenezca a la cuenta autenticada.
     function profile(uid, data) {
       return data.keys().hasAll(['uid', 'names', 'surnames', 'email', 'phone', 'updatedAt'])
         && data.uid == uid && data.email is string && data.email == request.auth.token.email
         && bounded(data.names, 120) && bounded(data.surnames, 120) && bounded(data.phone, 32)
-        && (!('photoPath' in data) || bounded(data.photoPath, 1024));
+        && (!('photoPath' in data) || bounded(data.photoPath, 1024))
+        && validLocationFields(data);
     }
+    // Enumera los campos con los que se guarda la ubicación del perfil.
+    function locationKeys() { return ['department', 'province', 'district']; }
+    // Valida la longitud de un campo de ubicación cuando está presente.
+    function validLocationField(data, key) {
+      return !(key in data) || (bounded(data[key], 80) && data[key].size() > 0);
+    }
+    // Comprueba los campos de departamento, provincia y distrito del perfil.
+    function validLocationFields(data) {
+      return validLocationField(data, 'department') && validLocationField(data, 'province')
+        && validLocationField(data, 'district');
+    }
+    // Evita que una edición elimine un dato de ubicación ya registrado.
+    function keepsLocationFields(before, after) {
+  return (!('department' in before) || 'department' in after)
+    && (!('province' in before) || 'province' in after)
+    && (!('district' in before) || 'district' in after);
+}
+    // Admite las escalas numéricas de fecha que usaban los perfiles antiguos.
     function legacyProfileTime(value) {
       return value is number && ((value >= 946684800 && value <= 4102444800)
         || (value >= 946684800000 && value <= 4102444800000)
         || (value >= 946684800000000 && value <= 4102444800000000));
     }
+    // Valida el propietario, el producto, la cantidad y la fecha de una línea del carrito.
     function cartItem(uid, id, data) {
       return exact(data, ['id', 'userId', 'productId', 'quantity', 'updatedAt'])
-        && data.id == id && data.userId == uid && bounded(data.productId, 128)
+        && commercialId(id) && data.id == id && data.userId == uid && bounded(data.productId, 128)
         && data.productId.size() > 0 && data.quantity is int
         && data.quantity >= 1 && data.quantity <= 999 && epochMillis(data.updatedAt);
     }
+    // Comprueba que el producto tenga categoría válida, datos completos y stock dentro de los límites.
     function product(id, data) {
       return data.keys().hasAll(['id', 'ownerId', 'categoryId', 'name', 'description', 'priceCents',
           'stock', 'unit', 'isActive', 'updatedAt'])
@@ -46,27 +80,29 @@ service cloud.firestore {
         && data.get('catalogVersion', 0) in [0, 1]
         && (!('imagePath' in data) || bounded(data.imagePath, 1024))
         && (!('producer' in data) || bounded(data.producer, 120))
-        && (!('region' in data) || bounded(data.region, 120))
         && (!('writeRevision' in data) || uuid(data.writeRevision))
         && data.updatedAt == request.time;
     }
+    // Enumera los campos del producto que se pueden escribir desde el catálogo.
     function catalogFields() {
       return ['id', 'ownerId', 'categoryId', 'name', 'description', 'priceCents',
-        'stock', 'unit', 'isActive', 'updatedAt', 'imagePath', 'producer', 'region', 'catalogVersion', 'writeRevision'];
+        'stock', 'unit', 'isActive', 'updatedAt', 'imagePath', 'producer', 'catalogVersion', 'writeRevision'];
     }
+    // Comprueba que el producto esté activo y tenga los datos requeridos para una compra.
     function commercialProduct(data) {
-      return data.get('catalogVersion', 0) == 1 && data.isActive == true
+      return data.get('catalogVersion', 0) == 1 && data.isActive == true && data.get('retired', false) != true
         && bounded(data.categoryId, 128) && data.categoryId.size() > 0
         && bounded(data.unit, 64) && data.unit.size() > 0
         && price(data.priceCents) && stockAmount(data.stock)
         && (data.updatedAt is timestamp || epochMillis(data.updatedAt));
     }
+    // Valida la solicitud y comprueba que corresponda a un producto del productor indicado.
     function quote(id, data) {
       let listed = get(/databases/$(database)/documents/products/$(data.productId)).data;
       return exact(data, ['id', 'buyerId', 'producerId', 'productId', 'quantity', 'details', 'status',
           'createdAt', 'updatedAt', 'activeProposalId'])
         && data.activeProposalId == null
-        && uuid(id) && data.id == id && owns(data.buyerId) && data.status == 'PENDING'
+        && commercialId(id) && data.id == id && owns(data.buyerId) && data.status == 'PENDING'
         && listed.ownerId == data.producerId && listed.id == data.productId
         && commercialProduct(listed) && data.buyerId != data.producerId
         && data.producerId is string && data.producerId.size() > 0 && data.producerId != 'unassigned'
@@ -74,6 +110,7 @@ service cloud.firestore {
         && data.quantity <= 999 && data.quantity <= listed.stock && bounded(data.details, 1000)
         && epochMillis(data.createdAt) && data.updatedAt == data.createdAt;
     }
+    // Valida el precio, la vigencia y el vínculo de la propuesta con su solicitud y el producto.
     function offer(id, data) {
       let path = quotePath(data.requestId);
       let related = get(path).data;
@@ -85,7 +122,7 @@ service cloud.firestore {
         && bounded(data.get('details', ''), 1000)
         && 'activeProposalId' in related && related.activeProposalId != id
         && linked.activeProposalId == id && linked.status == 'PROPOSED'
-        && uuid(id) && data.id == id && owns(data.producerId) && data.status == 'PENDING'
+        && commercialId(id) && data.id == id && owns(data.producerId) && data.status == 'PENDING'
         && related.producerId == data.producerId && related.buyerId == data.buyerId
         && related.status in ['PENDING', 'PROPOSED']
         && listed.id == related.productId && listed.ownerId == data.producerId
@@ -97,6 +134,7 @@ service cloud.firestore {
         && validExpiry(data) && request.time < data.expiresAt
         && epochMillis(data.createdAt) && data.updatedAt == data.createdAt;
     }
+    // Comprueba que la fecha de vigencia coincida con el vencimiento calculado para Lima.
     function validExpiry(data) {
       return data.validUntil is string && data.validUntil.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
         && data.expiresAt is timestamp
@@ -104,23 +142,32 @@ service cloud.firestore {
           + duration.value(5, 'h')
         && data.validUntil == limaExpiryDate(data.expiresAt);
     }
+    // Agrega un cero inicial a los componentes de fecha de un solo dígito.
     function pad2(n) { return n < 10 ? '0' + string(n) : string(n); }
+    // Calcula en Lima el último día en que la propuesta se puede aceptar.
     function limaExpiryDate(expiry) {
-      // 05:00 UTC is midnight in Lima. Step back past the UTC date boundary.
+      // Retrocede al día anterior para obtener la última fecha válida en Lima.
       let last = expiry - duration.value(6, 'h');
       return string(last.year()) + '-' + pad2(last.month()) + '-' + pad2(last.day());
     }
+    // Ubica el documento del pedido indicado.
     function orderPath(id) { return /databases/$(database)/documents/orders/$(id); }
+    // Ubica el documento de catálogo del producto indicado.
     function productPath(id) { return /databases/$(database)/documents/products/$(id); }
+    // Ubica el registro que permite reconocer un reintento de reposición.
     function adjustmentPath(id, operation) {
       return /databases/$(database)/documents/products/$(id)/stockAdjustments/$(operation);
     }
+    // Comprueba que la cantidad de inventario sea un entero dentro del límite permitido.
     function stockAmount(value) { return value is int && value >= 0 && value <= 2147483647; }
+    // Comprueba que el precio esté dentro del rango comercial permitido.
     function price(value) { return value is int && value > 0 && value <= 214748364799; }
+    // Valida los datos y la fecha de una operación de reposición.
     function adjustment(data, owner) {
       return exact(data, ['ownerId', 'quantity', 'createdAt']) && data.ownerId == owner
         && stockAmount(data.quantity) && data.quantity > 0 && data.createdAt == request.time;
     }
+    // Comprueba que la reposición tenga un recibo nuevo y cambie solo las unidades permitidas.
     function replenish(id, before, after) {
       let operation = after.get('lastStockAdjustmentId', '');
       let path = adjustmentPath(id, operation);
@@ -131,6 +178,7 @@ service cloud.firestore {
         && stockAmount(after.stock + before.get('reservedStock', 0))
         && after.stock == before.stock + entry.quantity;
     }
+    // Valida el recibo de reposición comparándolo con el incremento real del inventario.
     function validAdjustment(id, operation, entry) {
       let before = get(productPath(id)).data;
       let after = getAfter(productPath(id)).data;
@@ -138,37 +186,66 @@ service cloud.firestore {
         && after.lastStockAdjustmentId == operation && stockAmount(after.stock)
         && after.stock == before.stock + entry.quantity;
     }
+    // Ubica el documento de la propuesta indicada.
     function offerPath(id) { return /databases/$(database)/documents/proposals/$(id); }
+    // Ubica el documento de la solicitud de cotización indicada.
     function quotePath(id) { return /databases/$(database)/documents/quoteRequests/$(id); }
+    // Ubica un cambio de estado dentro del pedido indicado.
     function eventPath(orderId, id) { return /databases/$(database)/documents/orders/$(orderId)/events/$(id); }
+    // Ubica el recibo que identifica una operación comercial de la cuenta.
     function operationPath(uid, key) { return /databases/$(database)/documents/users/$(uid)/orderOperations/$(key); }
+    // Ubica la línea del carrito de la cuenta indicada.
     function cartPath(uid, id) { return /databases/$(database)/documents/users/$(uid)/cartItems/$(id); }
+    // Construye la clave que vincula el recibo al origen del pedido.
     function sourceKey(order) { return order.sourceType + '_' + order.sourceId; }
+    // Comprueba que la operación incluya un evento nuevo que coincida con el cambio de estado.
     function freshEvent(order, fromStatus) {
       let path = eventPath(order.id, order.lastEventId);
       let event = getAfter(path).data;
-      return uuid(order.lastEventId) && !exists(path) && event.actorId == request.auth.uid
+      return uuid(order.lastEventId) && (fromStatus == null || !exists(path)) && event.actorId == request.auth.uid
         && event.fromStatus == fromStatus && event.toStatus == order.status && event.createdAt == request.time;
     }
-    function inventoryMatches(order, stockSign, reserveSign) {
-      return inventoryMatchesFrom(order, stockSign, reserveSign, get(productPath(order.items[0].productId)).data);
-    }
-    function inventoryMatchesFrom(order, stockSign, reserveSign, before) {
-      let line = order.items[0];
-      let after = getAfter(productPath(line.productId)).data;
-      return before.ownerId == order.producerId && after.stockOrderId == order.id
+    // Comprueba que una transición ajuste el stock, la reserva y las ventas de la línea según corresponda.
+    function transitionInventory(order, line, stockSign, reserveSign, salesSign) {
+      let path = productPath(line.productId);
+      let before = get(path).data;
+      let after = getAfter(path).data;
+      return after.stockOrderId == order.id
         && after.stock == before.stock + stockSign * line.quantity
         && after.reservedStock == before.get('reservedStock', 0) + reserveSign * line.quantity
-        && stockAmount(after.stock) && stockAmount(after.reservedStock)
-        && stockAmount(after.stock + after.reservedStock);
+        && (salesSign == 0 || validSalesDelta(before, after, salesSign * line.quantity));
     }
-    function cartPurchase(order, line, listed) {
-      let path = cartPath(order.buyerId, order.sourceId);
+    // Comprueba que las reservas y los contadores de todas las líneas cambien dentro de la misma operación.
+    function inventoryMatches(order, stockSign, reserveSign, salesSign) {
+      return transitionInventory(order, order.items[0], stockSign, reserveSign, salesSign)
+        && (order.items.size() < 2 || transitionInventory(order, order.items[1], stockSign, reserveSign, salesSign))
+        && (order.items.size() < 3 || transitionInventory(order, order.items[2], stockSign, reserveSign, salesSign));
+    }
+    // Comprueba que el contador de ventas cambie exactamente por las unidades indicadas.
+    function validSalesDelta(before, after, delta) {
+      return after.soldUnits is int && after.soldUnits == before.get('soldUnits', 0) + delta;
+    }
+    // Lee el stock anterior de la línea para verificar su cambio dentro de la operación.
+    function inventoryMatchesLine(order, line, stockSign, reserveSign) {
+      return inventoryMatchesFrom(order, line, stockSign, reserveSign, get(productPath(line.productId)).data);
+    }
+    // Compara el inventario anterior y posterior con las cantidades indicadas en el pedido.
+    function inventoryMatchesFrom(order, line, stockSign, reserveSign, before) {
+      let after = getAfter(productPath(line.productId)).data;
+      return after.stockOrderId == order.id
+        && after.stock == before.stock + stockSign * line.quantity
+        && after.reservedStock == before.get('reservedStock', 0) + reserveSign * line.quantity;
+    }
+    // Comprueba que la línea comprada provenga del carrito de la cuenta y quede asociada a un recibo.
+    function cartPurchase(order, line, cartId) {
+      let path = cartPath(order.buyerId, cartId);
       let cart = get(path).data;
-      return cart.id == order.sourceId && cart.userId == order.buyerId && cart.productId == line.productId
-        && cart.quantity == line.quantity && line.unitPriceCents == listed.priceCents
-        && !existsAfter(path);
+      return cart.id == cartId && cart.userId == order.buyerId && cart.productId == line.productId
+        && cart.quantity == line.quantity
+        && !existsAfter(path)
+        && getAfter(operationPath(order.buyerId, 'CART_' + cartId)).data.orderId == order.id;
     }
+    // Comprueba que el pedido respete los importes y los datos de la propuesta aceptada.
     function proposalPurchase(order, line) {
       let path = offerPath(order.sourceId);
       let offer = get(path).data;
@@ -188,31 +265,61 @@ service cloud.firestore {
         && accepted.status == 'ACCEPTED' && accepted.orderId == order.id
         && closed.status == 'ACCEPTED' && closed.orderId == order.id;
     }
-    function validOrderLine(order) {
-      let line = order.items[0];
-      let listed = get(productPath(line.productId)).data;
+    // Valida el producto, el precio, la cantidad y la reserva de una línea del pedido.
+    function validOrderLine(order, line) {
       let required = ['productId', 'productName', 'quantity', 'unitPriceCents'];
-      return line.keys().hasAll(required) && line.keys().hasOnly(required.concat(['originalUnitPriceCents']))
+      let cart = order.sourceType == 'CART';
+      let grouped = order.items.size() > 1;
+      return line.keys().hasAll(required)
+        && line.keys().hasOnly(required.concat(cart ? (grouped ? ['cartId'] : []) : ['originalUnitPriceCents']))
         && line.quantity is int && line.quantity >= 1 && line.quantity <= 999
-        && price(line.unitPriceCents) && price(order.totalCents)
-        && order.totalCents == line.quantity * line.unitPriceCents
-        && commercialProduct(listed) && listed.id == line.productId
-        && listed.name == line.productName && listed.ownerId == order.producerId
-        && (order.sourceType == 'CART' && !('originalUnitPriceCents' in line) && cartPurchase(order, line, listed)
-          || order.sourceType == 'PROPOSAL' && proposalPurchase(order, line))
-        && inventoryMatchesFrom(order, -1, 1, listed);
+        && price(line.unitPriceCents)
+        && (cart || proposalPurchase(order, line))
+        && inventoryMatchesLine(order, line, -1, 1);
     }
+    // La escritura de stock valida cada línea del carrito.
+    // El pedido comprueba que todas sus líneas queden reservadas en la misma operación.
+    // Valida las líneas y comprueba que su suma sea igual al total del pedido.
+    function validOrderItems(order) {
+      let first = order.items[0];
+      return price(order.totalCents)
+        && (order.items.size() == 1
+          ? commercialId(order.sourceId) && order.totalCents == first.quantity * first.unitPriceCents
+            && validOrderLine(order, first)
+          : validGroupedOrder(order, first, order.items[1]));
+    }
+    // Comprueba que el pedido agrupado use líneas distintas y que todas pertenezcan al mismo productor.
+    function validGroupedOrder(order, first, second) {
+      let twoLines = order.items.size() == 2;
+      let base = first.cartId + '_' + second.cartId;
+      let subtotal = first.quantity * first.unitPriceCents + second.quantity * second.unitPriceCents;
+      return order.sourceType == 'CART' && first.productId != second.productId
+        && commercialId(first.cartId) && commercialId(second.cartId) && first.cartId < second.cartId
+        && (twoLines ? order.sourceId == base && order.totalCents == subtotal
+          : validThirdLine(order, first, second, order.items[2], base, subtotal))
+        && validOrderLine(order, first) && validOrderLine(order, second);
+    }
+    // Valida la tercera línea del pedido cuando el carrito incluye tres productos.
+    function validThirdLine(order, first, second, third, base, subtotal) {
+      return third.productId != first.productId && third.productId != second.productId
+        && commercialId(third.cartId) && second.cartId < third.cartId
+        && order.sourceId == base + '_' + third.cartId
+        && order.totalCents == subtotal + third.quantity * third.unitPriceCents
+        && validOrderLine(order, third);
+    }
+    // Valida la creación del pedido pendiente junto con su recibo, evento inicial y reserva de inventario.
     function createOrder(id, order) {
       let claim = operationPath(order.buyerId, sourceKey(order));
       return exact(order, ['id', 'buyerId', 'producerId', 'sourceType', 'sourceId', 'items',
           'totalCents', 'status', 'createdAt', 'updatedAt', 'lastEventId'])
-        && uuid(id) && order.id == id && owns(order.buyerId) && uuid(order.sourceId)
+        && uuid(id) && order.id == id && owns(order.buyerId) && order.sourceType in ['CART', 'PROPOSAL']
         && order.producerId != order.buyerId && order.producerId != 'unassigned'
         && order.status == 'PENDING' && order.createdAt == request.time && order.updatedAt == request.time
-        && order.items is list && order.items.size() == 1
+        && order.items is list && order.items.size() in [1, 2, 3]
         && getAfter(claim).data.orderId == id
-        && validOrderLine(order) && freshEvent(order, null);
+        && validOrderItems(order) && freshEvent(order, null);
     }
+    // Comprueba que el participante tenga permiso para realizar el cambio de estado solicitado.
     function allowedTransition(before, next) {
       return (before.status in ['PENDING', 'CONFIRMED'] && next == 'CANCELED' && participant(before))
         || (owns(before.producerId) && ((before.status == 'PENDING' && next == 'CONFIRMED')
@@ -220,29 +327,52 @@ service cloud.firestore {
           || (before.status == 'IN_PRODUCTION' && next == 'SHIPPED')))
         || (owns(before.buyerId) && before.status == 'SHIPPED' && next == 'DELIVERED');
     }
+    // Autoriza solo los cambios de inventario que corresponden a una reserva o a su liberación.
     function stockWrite(id, before, after) {
       let path = orderPath(after.stockOrderId);
       let order = getAfter(path).data;
-      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stock', 'reservedStock', 'stockOrderId'])
-        && !('createdDate' in order)
-        && order.items[0].productId == id && order.producerId == before.ownerId
+      let line = order.items[0].productId == id ? order.items[0]
+        : (order.items[1].productId == id ? order.items[1] : order.items[2]);
+      let unchangedSales = immutable(['soldUnits']);
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stock', 'reservedStock', 'stockOrderId', 'soldUnits'])
+        && !('createdDate' in order) && order.updatedAt == request.time
+        && line.productId == id && order.producerId == before.ownerId
         && stockAmount(after.stock) && stockAmount(after.reservedStock) && stockAmount(after.stock + after.reservedStock)
-        && ((!exists(path) && order.status == 'PENDING' && owns(order.buyerId)
-          && after.reservedStock == before.get('reservedStock', 0) + order.items[0].quantity
-          && after.stock == before.stock - order.items[0].quantity)
-        || (get(path).data.status in ['PENDING', 'CONFIRMED']
-          && after.reservedStock == before.reservedStock - order.items[0].quantity
-          && ((order.status == 'CANCELED' && participant(order) && after.stock == before.stock + order.items[0].quantity)
-            || (order.status == 'IN_PRODUCTION' && owns(order.producerId) && after.stock == before.stock))));
+        && ((order.status == 'PENDING' && unchangedSales && order.createdAt == request.time && !exists(path) && owns(order.buyerId)
+          && commercialProduct(before) && before.id == id && before.name == line.productName
+          && (order.sourceType != 'CART' || (line.unitPriceCents == before.priceCents
+            && cartPurchase(order, line, order.items.size() == 1 ? order.sourceId : line.cartId)))
+          && after.reservedStock == before.get('reservedStock', 0) + line.quantity
+          && after.stock == before.stock - line.quantity)
+        || (order.status in ['CANCELED', 'IN_PRODUCTION']
+          && releaseStock(order, before, after, line, unchangedSales, get(path).data.status)));
     }
+    // Devuelve las unidades al stock al cancelar o consume la reserva al iniciar producción.
+    function releaseStock(order, before, after, line, unchangedSales, previousStatus) {
+      return previousStatus in ['PENDING', 'CONFIRMED']
+        && after.reservedStock == before.reservedStock - line.quantity
+        && ((order.status == 'CANCELED' && participant(order) && after.stock == before.stock + line.quantity
+            && (previousStatus == 'CONFIRMED' ? validSalesDelta(before, after, -line.quantity) : unchangedSales))
+          || (order.status == 'IN_PRODUCTION' && unchangedSales && owns(order.producerId) && after.stock == before.stock));
+    }
+    // Permite sumar las unidades vendidas únicamente al confirmar el pedido que contiene el producto.
+    function countConfirmedSale(id, before, after) {
+      let path = orderPath(after.stockOrderId);
+      let order = getAfter(path).data;
+      let line = order.items[0].productId == id ? order.items[0]
+        : (order.items[1].productId == id ? order.items[1] : order.items[2]);
+      return owns(order.producerId) && order.producerId == before.ownerId
+        && order.status == 'CONFIRMED' && order.updatedAt == request.time && get(path).data.status == 'PENDING'
+        && line.productId == id && validSalesDelta(before, after, line.quantity);
+    }
+    // Comprueba que el recibo del origen corresponda al pedido que se intenta actualizar.
     function registeredOrder(order) {
       return get(operationPath(order.buyerId, sourceKey(order))).data.orderId == order.id;
     }
+    // Identifica el pedido que se está creando al aceptar la propuesta.
     function acceptingOrder(id, before) {
       let order = getAfter(orderPath(id)).data;
-      // createOrder requires both source documents to close for this order.
-      // A previously committed proposal order therefore cannot have an open
-      // source, and no client transition can reopen either source document.
+      // Al crear el pedido se cierran la propuesta y su solicitud en la misma operación.
       return uuid(id) && order.id == id && !('createdDate' in order)
         && order.sourceType == 'PROPOSAL' && order.status == 'PENDING'
         && order.createdAt == request.time
@@ -250,20 +380,22 @@ service cloud.firestore {
         && owns(order.buyerId) ? order.sourceId : '';
     }
 
+    // Los datos de la cuenta solo se pueden leer desde el mismo UID.
     match /users/{uid} {
       allow get: if owns(uid);
       allow create: if owns(uid) && profile(uid, request.resource.data)
-        && request.resource.data.keys().hasOnly(['uid', 'names', 'surnames', 'email', 'phone', 'photoPath', 'createdAt', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['uid', 'names', 'surnames', 'email', 'phone', 'photoPath', 'createdAt', 'updatedAt'].concat(locationKeys()))
         && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time;
       allow update: if owns(uid) && profile(uid, request.resource.data) && immutable(['uid', 'createdAt'])
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['names', 'surnames', 'email', 'phone', 'photoPath', 'updatedAt'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['names', 'surnames', 'email', 'phone', 'photoPath', 'updatedAt'].concat(locationKeys()))
+        && keepsLocationFields(resource.data, request.resource.data)
         && (request.resource.data.updatedAt == request.time ||
           (legacyProfileTime(resource.data.updatedAt) && legacyProfileTime(request.resource.data.updatedAt)
            && request.resource.data.updatedAt >= resource.data.updatedAt));
 
       match /cartItems/{id} {
         allow read, delete: if owns(uid);
-        allow create: if owns(uid) && uuid(id) && cartItem(uid, id, request.resource.data)
+        allow create: if owns(uid) && cartItem(uid, id, request.resource.data)
           && !exists(operationPath(uid, 'CART_' + id));
         allow update: if owns(uid) && cartItem(uid, id, request.resource.data)
           && immutable(['id', 'userId', 'productId'])
@@ -275,10 +407,36 @@ service cloud.firestore {
           && validClaim(uid, key, request.resource.data.orderId);
       }
     }
+    // Vincula el recibo a un pedido válido para impedir que la misma compra se registre dos veces.
     function validClaim(uid, key, id) {
       let path = orderPath(id);
       let order = getAfter(path).data;
-      return !exists(path) && order.buyerId == uid && key == sourceKey(order);
+      return !exists(path) && order.buyerId == uid
+        && (key == sourceKey(order) || (order.sourceType == 'CART' && order.items.size() > 1
+          && (key == 'CART_' + order.items[0].cartId || key == 'CART_' + order.items[1].cartId
+            || (order.items.size() == 3 && key == 'CART_' + order.items[2].cartId))));
+    }
+    match /publicProducers/{uid} {
+      allow get: if signedIn();
+      allow create: if owns(uid) && validPublicProducer(uid, request.resource.data);
+      allow update: if owns(uid) && validPublicProducer(uid, request.resource.data)
+        && keepsLocationFields(resource.data, request.resource.data)
+        && (resource.data.location == '' || request.resource.data.location != '');
+      allow delete: if owns(uid);
+      match /reviews/{orderId} {
+        allow read: if signedIn();
+        allow create: if signedIn() && verifiedReview(orderId, uid, false);
+      }
+    }
+    // Valida los datos que se pueden mostrar del productor y comprueba que el producto de referencia le pertenezca.
+    function validPublicProducer(uid, data) {
+      let product = get(productPath(data.productId)).data;
+      let required = ['name', 'photo', 'location', 'productId'];
+      return data.keys().hasAll(required) && data.keys().hasOnly(required.concat(locationKeys()))
+        && validLocationFields(data)
+        && bounded(data.name, 241) && bounded(data.location, 244)
+        && bounded(data.photo, 1024) && (data.photo == '' || data.photo.matches('https://res[.]cloudinary[.]com/[^ ]+'))
+        && bounded(data.productId, 128) && product.ownerId == uid && product.isActive == true && product.get('retired', false) != true;
     }
     match /categories/{id} {
       allow read: if signedIn();
@@ -288,25 +446,37 @@ service cloud.firestore {
       allow create: if signedIn() && uuid(id) && owns(request.resource.data.ownerId)
         && product(id, request.resource.data)
         && request.resource.data.keys().hasOnly(catalogFields());
-      allow update: if (owns(resource.data.ownerId) && product(id, request.resource.data)
+      allow update: if (owns(resource.data.ownerId) && resource.data.get('retired', false) != true
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(catalogFields())
         && (resource.data.get('catalogVersion', 0) != 1 || request.resource.data.catalogVersion == 1)
-        && immutable(['id', 'ownerId', 'stock', 'stockOrderId', 'lastStockAdjustmentId']))
-        || (signedIn() && request.resource.data.diff(resource.data).affectedKeys().hasAny(['stock'])
+        && immutable(['id', 'ownerId', 'stock', 'stockOrderId', 'lastStockAdjustmentId'])
+        && product(id, request.resource.data))
+        || (signedIn() && resource.data.get('retired', false) != true
+          && request.resource.data.diff(resource.data).affectedKeys().hasAny(['stock'])
           && request.resource.data.get('lastStockAdjustmentId', '') != resource.data.get('lastStockAdjustmentId', '')
           && replenish(id, resource.data, request.resource.data))
         || (signedIn() && request.resource.data.get('stockOrderId', '') != ''
+          && request.resource.data.diff(resource.data).affectedKeys().hasAny(['reservedStock'])
           && stockWrite(id, resource.data, request.resource.data));
+      allow update: if owns(resource.data.ownerId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stockOrderId', 'soldUnits'])
+        && countConfirmedSale(id, resource.data, request.resource.data);
+      match /reviews/{orderId} {
+        allow read: if signedIn();
+        allow create: if signedIn() && verifiedReview(orderId, id, true);
+      }
       match /stockAdjustments/{operation} {
         allow get: if owns(get(productPath(id)).data.ownerId);
         allow create: if signedIn() && validAdjustment(id, operation, request.resource.data);
       }
     }
+    // Comprueba que la solicitud pueda recibir una propuesta nueva si no tiene otra respuesta vigente.
     function proposalSlotAvailable(previous) {
       let offer = get(offerPath(previous)).data;
       return offer.status in ['REJECTED', 'EXPIRED', 'REPLACED']
         || (offer.status == 'PENDING' && offer.expiresAt is timestamp && request.time >= offer.expiresAt);
     }
+    // Comprueba que la solicitud apunte a la propuesta creada en la misma operación.
     function linkProposal(id, before, after) {
       let next = after.activeProposalId;
       let path = offerPath(next);
@@ -342,23 +512,28 @@ service cloud.firestore {
         || (request.resource.data.status == 'REJECTED'
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])));
     }
+    // El pedido y sus eventos son privados. El catálogo solo publica el total vendido por producto.
     match /orders/{id} {
       allow read: if participant(resource.data);
       allow create: if signedIn() && createOrder(id, request.resource.data);
       allow update: if signedIn() && !('createdDate' in resource.data)
-        && resource.data.id == id && resource.data.items.size() == 1
+        && resource.data.id == id && resource.data.items.size() in [1, 2, 3]
         && registeredOrder(resource.data)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt', 'lastEventId'])
         && request.resource.data.updatedAt == request.time
         && allowedTransition(resource.data, request.resource.data.status)
+        && request.resource.data.lastEventId != resource.data.lastEventId
         && freshEvent(request.resource.data, resource.data.status)
-        && (request.resource.data.status != 'CANCELED' || inventoryMatches(request.resource.data, 1, -1))
-        && (request.resource.data.status != 'IN_PRODUCTION' || inventoryMatches(request.resource.data, 0, -1));
+        && (request.resource.data.status != 'CONFIRMED' || inventoryMatches(request.resource.data, 0, 0, 1))
+        && (request.resource.data.status != 'CANCELED' || inventoryMatches(request.resource.data, 1, -1,
+          resource.data.status == 'CONFIRMED' ? -1 : 0))
+        && (request.resource.data.status != 'IN_PRODUCTION' || inventoryMatches(request.resource.data, 0, -1, 0));
       match /events/{eventId} {
         allow read: if participant(get(orderPath(id)).data);
         allow create: if signedIn() && validEvent(id, eventId, request.resource.data);
       }
     }
+    // Valida que el evento coincida con el estado anterior y el nuevo estado del pedido.
     function validEvent(id, eventId, event) {
       let path = orderPath(id);
       let order = getAfter(path).data;
@@ -368,6 +543,30 @@ service cloud.firestore {
         && order.updatedAt == request.time && order.lastEventId == eventId && order.status == event.toStatus
         && ((!exists(path) && event.fromStatus == null)
           || (exists(path) && get(path).data.lastEventId != eventId && get(path).data.status == event.fromStatus));
+    }
+    // Comprueba que el nombre abreviado se obtenga del perfil privado de la cuenta autenticada.
+    function verifiedReviewName(name) {
+      let account = get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+      let first = account.names.trim().split('[[:space:]]+')[0];
+      let surname = account.surnames.trim();
+      return first.matches("^[\\p{L}\\p{M}][\\p{L}\\p{M}'’-]*$")
+        && (surname == '' ? name == first
+          : surname[0].matches('^\\p{L}$') && name == first + ' ' + surname[0] + '.');
+    }
+    // Permite valorar únicamente al comprador de un pedido entregado y valida el destinatario y las estrellas.
+    function verifiedReview(orderId, target, product) {
+      let order = get(orderPath(orderId)).data;
+      let review = request.resource.data;
+      return uuid(orderId) && owns(order.buyerId)
+        && order.status == 'DELIVERED' && order.producerId != 'unassigned'
+        && exact(review, ['authorName', 'lineIndex', 'stars', 'comment', 'createdAt'])
+        && bounded(review.authorName, 123) && verifiedReviewName(review.authorName)
+        && review.stars is int && review.stars >= 1 && review.stars <= 5
+        && bounded(review.comment, 500) && review.createdAt == request.time
+        && (product
+          ? review.lineIndex is int && review.lineIndex >= 0 && review.lineIndex < order.items.size()
+            && order.items[review.lineIndex].productId == target
+          : review.lineIndex == -1 && order.producerId == target);
     }
     match /{path=**} {
       allow read, write: if false;

@@ -30,6 +30,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class HistoricalPricesSyncTest {
     @Test
+    // Comprueba que el descuento y los precios históricos se mantengan al editar el catálogo y sincronizar el pedido.
     fun priceSnapshotsSurviveCatalogEditsThroughProposalAndOrderSync() = runBlocking {
         assumeTrue(BuildConfig.FIREBASE_EMULATORS && BuildConfig.COMMERCIAL_SYNC_ENABLED)
         val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -58,14 +59,20 @@ class HistoricalPricesSyncTest {
                     "categoryId" to "textiles", "priceCents" to 5000L, "stock" to 5, "unit" to "unidad",
                     "isActive" to true, "catalogVersion" to 1, "updatedAt" to FieldValue.serverTimestamp()
                 )).await()
-                val requestId = UUID.randomUUID().toString()
+                val catalogProduct = Product.Alpaca.toEntity().copy(id = productId, ownerId = seller,
+                    name = "Bolso de prueba", priceCents = 5000L, stock = 5)
+                buyerDb.categoryDao().upsertAll(fixtureCategories())
+                sellerDb.categoryDao().upsertAll(fixtureCategories())
+                buyerDb.productDao().upsert(catalogProduct)
+                sellerDb.productDao().upsert(catalogProduct)
+                val requestId = com.proyecto.myapplicationtinkuy.model.order.newCommercialId()
                 val now = System.currentTimeMillis()
                 buyerDb.quoteDao().insert(QuoteEntity(buyer, requestId, productId, "Bolso de prueba", "Productor",
                     2, "", now, producerId = seller, updatedAt = now))
                 buyerSync.synchronize(buyer)
                 sellerSync.synchronize(seller)
 
-                val offerId = UUID.randomUUID().toString()
+                val offerId = com.proyecto.myapplicationtinkuy.model.order.newCommercialId()
                 MarketplaceRepositories(sellerDb).proposals.create(seller, Proposal(
                     offerId, requestId, buyer, seller, 4500, 9000, 2, "2099-01-01", ProposalStatus.PENDING,
                     now, now, originalUnitPriceCents = 5000

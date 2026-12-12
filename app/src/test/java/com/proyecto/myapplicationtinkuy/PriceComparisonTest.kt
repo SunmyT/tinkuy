@@ -8,6 +8,7 @@ import org.junit.Test
 
 class PriceComparisonTest {
     @Test
+    // Comprueba el ahorro exacto al comprar una o varias unidades.
     fun showsExactSavingsForOneAndMultipleUnits() {
         val single = checkNotNull(comparePrices(5000, 4500, 1))
         assertEquals("10%", single.percentage)
@@ -20,6 +21,7 @@ class PriceComparisonTest {
     }
 
     @Test
+    // Comprueba que precios iguales o mayores al original no se muestren como ahorro.
     fun equalAndHigherPricesAreNotSavings() {
         assertEquals(0L, checkNotNull(comparePrices(5000, 5000, 1)).differenceCents)
         val increase = checkNotNull(comparePrices(5000, 5500, 2))
@@ -28,6 +30,7 @@ class PriceComparisonTest {
     }
 
     @Test
+    // Comprueba que no se invente un ahorro si faltan importes o el cálculo excede el rango.
     fun missingSnapshotsAndOverflowDoNotProduceSavings() {
         assertNull(comparePrices(null, 4500, 1))
         assertNull(comparePrices(Long.MAX_VALUE, 4500, 2))

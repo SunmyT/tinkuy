@@ -25,6 +25,7 @@ import com.proyecto.myapplicationtinkuy.ui.theme.Muted
 import com.proyecto.myapplicationtinkuy.ui.theme.TinkuyGreen
 
 @Composable
+// Muestra los productos activos que la cuenta guardó como favoritos.
 internal fun FavoritesScreen(
     go: (Screen) -> Unit,
     back: () -> Unit,

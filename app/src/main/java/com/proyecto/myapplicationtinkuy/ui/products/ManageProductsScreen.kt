@@ -42,9 +42,9 @@ import com.proyecto.myapplicationtinkuy.ui.components.Page
 import java.util.UUID
 
 @Composable
+// Muestra los productos propios y permite crearlos, editarlos o cambiar su visibilidad.
 internal fun ManageProductsScreen(
     uid: String,
-    name: String,
     products: List<CatalogProduct>,
     categories: List<com.proyecto.myapplicationtinkuy.model.catalog.CatalogCategory>,
     error: String?,
@@ -134,7 +134,7 @@ internal fun ManageProductsScreen(
     if (editing == "" || selected != null) {
         var title by rememberSaveable(editing) { mutableStateOf(selected?.name.orEmpty()) }
         var description by rememberSaveable(editing) { mutableStateOf(selected?.description.orEmpty()) }
-        // A draft saved by the old form stored its input in cents.
+        // Usa una clave distinta porque los borradores anteriores guardaban el precio en céntimos.
         var price by key("product-price-in-soles") {
             rememberSaveable(editing) { mutableStateOf(selected?.priceCents?.let(::formatSolesInput).orEmpty()) }
         }
@@ -158,7 +158,9 @@ internal fun ManageProductsScreen(
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true, isError = price.isNotBlank() && priceCents == null
                     )
-                    OutlinedTextField(stock, { stock = it }, label = { Text("Stock inicial") }, enabled = selected == null)
+                    if (selected == null) {
+                        OutlinedTextField(stock, { stock = it }, label = { Text("Stock inicial") })
+                    }
                     OutlinedTextField(unit, { unit = it }, label = { Text("Unidad") })
                     com.proyecto.myapplicationtinkuy.ui.components.CloudPhoto(
                         image, Modifier.fillMaxWidth().height(112.dp).clip(RoundedCornerShape(12.dp)),
@@ -181,8 +183,7 @@ internal fun ManageProductsScreen(
                         (categoryId != null || selected != null),
                     onClick = {
                         val draft = ProductDraft(uid, categoryId, title, description,
-                            priceCents ?: return@TextButton, stockUnits ?: return@TextButton, unit, image,
-                            selected?.producer ?: name, selected?.region.orEmpty())
+                            priceCents ?: return@TextButton, stockUnits ?: return@TextButton, unit, image)
                         save(draft, selected?.id) { editing = null }
                     }
                 ) { Text("Guardar") }

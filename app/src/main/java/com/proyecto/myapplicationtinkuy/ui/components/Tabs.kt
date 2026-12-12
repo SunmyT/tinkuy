@@ -15,6 +15,7 @@ import com.proyecto.myapplicationtinkuy.ui.theme.Line
 import com.proyecto.myapplicationtinkuy.ui.theme.Muted
 
 @Composable
+// Muestra las pestañas disponibles y comunica cuál se seleccionó.
 internal fun Tabs(
     labels: List<String>,
     selected: Int

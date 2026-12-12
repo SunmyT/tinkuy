@@ -8,17 +8,13 @@ import org.junit.runner.RunWith
 
 import org.junit.Assert.*
 
-/**
- * Instrumented test, which will execute on an Android device.
- *
- * See [testing documentation](http://d.android.com/tools/testing).
- */
+// Prueba básica para comprobar la instalación de la variante Android que se está validando.
 @RunWith(AndroidJUnit4::class)
 class ExampleInstrumentedTest {
     @Test
+    // Comprueba que la prueba esté instalada junto a la variante correcta de Tinkuy.
     fun useAppContext() {
-        // Context of the app under test.
         val appContext = InstrumentationRegistry.getInstrumentation().targetContext
-        assertEquals("com.proyecto.myapplicationtinkuy", appContext.packageName)
+        assertEquals(BuildConfig.APPLICATION_ID, appContext.packageName)
     }
 }

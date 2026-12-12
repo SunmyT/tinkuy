@@ -1,7 +1,6 @@
 package com.proyecto.myapplicationtinkuy
 
 import androidx.room.Room
-import com.proyecto.myapplicationtinkuy.data.mapper.toEntity
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.proyecto.myapplicationtinkuy.data.MarketplaceRepositories
@@ -30,6 +29,7 @@ class RoomQuoteRepositoryTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
     @Test
+    // Comprueba que una cotización se conserve y solo pueda reintentarse desde la cuenta que la creó.
     fun quoteIsPersistentAndRetriesAreScopedToTheOwner() = runBlocking {
         val name = "quotes-" + UUID.randomUUID() + ".db"
         try {
@@ -64,6 +64,7 @@ class RoomQuoteRepositoryTest {
     }
 
     @Test
+    // Comprueba la recuperación ante fallos de aceptación y que un reintento no duplique el pedido.
     fun proposalAcceptanceRollsBackAndConcurrentRetriesReuseThePendingOrder() = runBlocking {
         val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         try {
@@ -105,6 +106,7 @@ class RoomQuoteRepositoryTest {
     }
 
     @Test
+    // Comprueba el límite de stock de la cotización y el reintento después de rechazar una propuesta.
     fun quoteQuantityIsBoundedByCurrentCatalogStockAndRejectedProposalCanBeRetried() = runBlocking {
         val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         try {
@@ -167,6 +169,7 @@ class RoomQuoteRepositoryTest {
     }
 
     @Test
+    // Comprueba que se muestre una solicitud rechazada por falta de stock y que no se vuelva a enviar sola.
     fun rejectedOverstockQuoteIsVisibleAndNotRetriedAsPending() = runBlocking {
         val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         try {
@@ -184,6 +187,7 @@ class RoomQuoteRepositoryTest {
         }
     }
 
+    // Abre una base de prueba, ejecuta el caso y cierra la base al terminar.
     private suspend fun <T> withDatabase(name: String, test: suspend (AppDatabase) -> T): T {
         val database = Room.databaseBuilder(context, AppDatabase::class.java, name).build()
         return try {

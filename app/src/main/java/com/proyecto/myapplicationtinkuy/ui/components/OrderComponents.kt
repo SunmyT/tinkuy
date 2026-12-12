@@ -55,6 +55,7 @@ import java.time.Instant
 import java.time.ZoneId
 
 @Composable
+// Muestra una etiqueta con el estado comercial del pedido.
 internal fun OrderBadge(status: OrderStatus) {
     val (background, foreground) = when (status) {
         OrderStatus.PENDING ->
@@ -85,6 +86,7 @@ internal fun OrderBadge(status: OrderStatus) {
 }
 
 @Composable
+// Agrupa los datos de seguimiento en un bloque de la pantalla.
 internal fun OrderSection(content: @Composable () -> Unit) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -102,6 +104,7 @@ internal fun OrderSection(content: @Composable () -> Unit) {
 }
 
 @Composable
+// Dibuja el avance del pedido según su estado y los eventos registrados.
 internal fun OrderTimeline(status: OrderStatus, events: List<OrderEvent>, syncStatus: SyncStatus) {
     val hasPendingEvent = syncStatus in setOf(SyncStatus.PENDING_CREATE, SyncStatus.PENDING_UPDATE)
     val recorded = if (hasPendingEvent) events.dropLast(1) else events
@@ -219,10 +222,12 @@ private val timelineDetails = listOf(
     Triple(OrderStatus.DELIVERED, AppIcon.PackageCheck, "Entrega confirmada por el comprador.")
 )
 
+// Da formato a la fecha de un evento para mostrarla en el seguimiento.
 private fun OrderEvent.trackingDate(): String =
     Instant.ofEpochMilli(createdAt).atZone(ZoneId.systemDefault()).toLocalDate().format(dateFormat)
 
 @Composable
+// Muestra una línea del pedido con su cantidad, imagen y precio guardado.
 internal fun TrackingItem(item: ShopOrderItem, comparison: PriceComparison?, product: CatalogProduct?) {
     Row(
         Modifier.fillMaxWidth(),
@@ -232,7 +237,6 @@ internal fun TrackingItem(item: ShopOrderItem, comparison: PriceComparison?, pro
         val thumbnail = Modifier.size(56.dp).clip(RoundedCornerShape(10.dp))
         when {
             product != null && product.imagePath.isNotBlank() -> Thumb(product, thumbnail)
-            item.product.name == item.productId -> Thumb(item.product, thumbnail)
             else -> ProductPhotoPlaceholder(thumbnail)
         }
 
@@ -264,6 +268,7 @@ internal fun TrackingItem(item: ShopOrderItem, comparison: PriceComparison?, pro
 }
 
 @Composable
+// Muestra una fila de importes en el resumen del pedido.
 internal fun OrderAmount(
     label: String,
     amount: Long,

@@ -34,17 +34,20 @@ internal class CartViewModel(private val uid: String?, private val cart: CartRep
     ) { current, operation -> operation.copy(snapshot = current) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CartUiState())
 
+    // Aplica el cambio de cantidad a la línea del carrito y actualiza lo que ve la pantalla.
     fun change(product: String, delta: Int, saved: () -> Unit = {}) =
         perform("No pudimos actualizar el carrito.") { owner ->
             cart.changeQuantity(owner, product, delta)
             saved()
         }
 
+    // Solicita la compra de los grupos válidos y conserva las líneas pendientes o rechazadas.
     fun checkout(id: String, saved: (ShopOrder) -> Unit) =
         perform("No pudimos guardar el pedido pendiente.") { owner ->
             saved(cart.checkout(owner, id))
         }
 
+    // Ejecuta una escritura del carrito para la cuenta activa y muestra su error o resultado.
     private fun perform(message: String, operation: suspend (String) -> Unit) {
         if (write.value.saving) return
         val owner = uid ?: run {

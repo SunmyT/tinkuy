@@ -35,12 +35,14 @@ internal enum class GreetingPeriod(private val greeting: String, val icon: AppIc
     AFTERNOON("Buenas tardes", AppIcon.Sun),
     NIGHT("Buenas noches", AppIcon.Moon);
 
+    // Compone el saludo con el nombre de la cuenta cuando está disponible.
     fun message(profileName: String): String {
         val name = profileName.trim()
         return if (name.isEmpty()) "¡$greeting!" else "¡$greeting, $name!"
     }
 }
 
+// Elige el saludo de Inicio según la hora local.
 internal fun greetingPeriod(time: LocalTime): GreetingPeriod = when (time.hour) {
     in 5..11 -> GreetingPeriod.MORNING
     in 12..18 -> GreetingPeriod.AFTERNOON
@@ -48,11 +50,13 @@ internal fun greetingPeriod(time: LocalTime): GreetingPeriod = when (time.hour) 
 }
 
 @Composable
+// Actualiza y muestra el saludo con el nombre del perfil.
 internal fun HomeGreeting(profileName: String, modifier: Modifier = Modifier) {
     val context = LocalContext.current.applicationContext
     var period by remember { mutableStateOf(greetingPeriod(LocalTime.now())) }
     LifecycleResumeEffect(context) {
         val receiver = object : BroadcastReceiver() {
+            // Actualiza el saludo cuando el sistema notifica un cambio de hora.
             override fun onReceive(context: Context, intent: Intent) {
                 period = greetingPeriod(LocalTime.now())
             }

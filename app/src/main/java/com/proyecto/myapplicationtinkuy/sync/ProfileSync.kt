@@ -2,6 +2,7 @@ package com.proyecto.myapplicationtinkuy.sync
 
 import com.proyecto.myapplicationtinkuy.data.auth.AuthRepository
 import com.proyecto.myapplicationtinkuy.data.remote.UserProfileRemoteDataSource
+import com.proyecto.myapplicationtinkuy.data.remote.UserProfileDocument
 import com.proyecto.myapplicationtinkuy.data.repository.RoomBuyerRepository
 import com.proyecto.myapplicationtinkuy.model.buyer.BuyerProfile
 import javax.inject.Inject
@@ -18,6 +19,7 @@ internal class ProfileSync @Inject constructor(
 ) : SyncParticipant {
     private val mutex = Mutex()
 
+    // Envía los cambios pendientes y recupera los datos remotos de la cuenta indicada.
     override suspend fun synchronize(uid: String) = mutex.withLock {
         val user = auth.currentUser?.takeIf { it.uid == uid } ?: return@withLock
         val server = remote.fetch(uid)
@@ -31,16 +33,24 @@ internal class ProfileSync @Inject constructor(
             }
         }
         val candidate = profiles.syncCandidate(uid) ?: return@withLock
-        val revision = candidate.revision ?: return@withLock
+        val revision = candidate.revision
         if (auth.currentUser?.uid != uid) return@withLock
-        remote.save(candidate)
-        // The transaction already confirmed this revision, even if a later read fails.
-        profiles.acknowledge(uid, revision)
+        if (revision != null) {
+            remote.save(candidate)
+            profiles.acknowledge(uid, revision)
+        } else if (server != null &&
+            (UserProfileDocument.locationFields(candidate).keys - UserProfileDocument.locationFields(server).keys).isNotEmpty()
+        ) {
+            remote.backfillLocation(candidate)
+        } else {
+            return@withLock
+        }
         if (auth.currentUser?.uid == uid) {
             remote.fetch(uid)?.let { profiles.acceptRemote(it) }
         }
     }
 
+    // Recibe los cambios del perfil remoto y los incorpora a la cuenta activa.
     suspend fun observe(uid: String) {
         remote.observe(uid)
             .catch { /* El trabajo periódico reintenta la lectura remota. */ }

@@ -69,6 +69,7 @@ private enum class NotificationPreference(
 }
 
 @Composable
+// Muestra las preferencias de notificaciones guardadas para la cuenta.
 internal fun NotificationsScreen(
     go: (Screen) -> Unit,
     back: () -> Unit
@@ -170,6 +171,7 @@ internal fun NotificationsScreen(
 }
 
 @Composable
+// Muestra y permite cambiar una preferencia de notificaciones.
 private fun NotificationPreferenceRow(
     preference: NotificationPreference,
     checked: Boolean,

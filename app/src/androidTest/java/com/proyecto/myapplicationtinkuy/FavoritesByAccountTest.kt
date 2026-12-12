@@ -27,6 +27,7 @@ class FavoritesByAccountTest {
     )
 
     @Test
+    // Comprueba que cada cuenta vea únicamente sus propios favoritos.
     fun eachAccountSeesOnlyItsOwnFavorites() = runBlocking {
         val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         try {
@@ -47,6 +48,7 @@ class FavoritesByAccountTest {
     }
 
     @Test
+    // Comprueba que desactivar un producto lo oculte de favoritos sin borrar la selección guardada.
     fun deactivatingAProductHidesItFromFavoritesButKeepsTheSavedRow() = runBlocking {
         val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         try {

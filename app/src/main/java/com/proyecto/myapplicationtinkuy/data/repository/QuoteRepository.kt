@@ -11,10 +11,13 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
 internal interface QuoteRepository {
+    // Observa los registros que pertenecen a la cuenta indicada.
     fun observeByOwner(ownerId: String): Flow<List<ShopQuote>>
 
+    // Observa las solicitudes en las que participa la cuenta.
     fun observeRequests(uid: String): Flow<List<QuoteRequest>>
 
+    // Guarda la solicitud de cotización con la cantidad, el producto y la cuenta compradora.
     suspend fun save(
         ownerId: String,
         requestId: String,
@@ -29,6 +32,7 @@ internal class RoomQuoteRepository(
     private val products: ProductDao,
     private val onChange: (String) -> Unit = {}
 ) : QuoteRepository {
+    // Observa las solicitudes en las que participa la cuenta.
     override fun observeRequests(uid: String): Flow<List<QuoteRequest>> =
         dao.observeByParticipant(uid).map { rows ->
             rows.map { row ->
@@ -36,9 +40,11 @@ internal class RoomQuoteRepository(
                     row.note, QuoteRequestStatus.valueOf(row.status), row.createdAtMillis, row.updatedAt)
             }
         }
+    // Observa los registros que pertenecen a la cuenta indicada.
     override fun observeByOwner(ownerId: String): Flow<List<ShopQuote>> =
         dao.observeByOwner(ownerId).map { quotes -> quotes.map(QuoteEntity::toModel) }
 
+    // Guarda la solicitud de cotización con la cantidad, el producto y la cuenta compradora.
     override suspend fun save(
         ownerId: String,
         requestId: String,
@@ -62,7 +68,7 @@ internal class RoomQuoteRepository(
                 requestId = requestId,
                 productId = catalogProduct.id,
                 title = catalogProduct.name,
-                producer = catalogProduct.producer,
+                producer = "",
                 quantity = quantity,
                 note = note.trim(),
                 createdAtMillis = timestamp,
@@ -75,6 +81,7 @@ internal class RoomQuoteRepository(
     }
 }
 
+// Convierte la solicitud guardada en el modelo que muestra la interfaz.
 private fun QuoteEntity.toModel() = ShopQuote(
     requestId = requestId,
     title = title,

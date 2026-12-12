@@ -27,11 +27,12 @@ internal data class Proposal(
     val syncError: String? = null,
     val originalUnitPriceCents: Long? = null
 ) {
-    /** Solo se puede aceptar o rechazar mientras esté pendiente y vigente. */
+    // Comprueba si la propuesta sigue pendiente y dentro de su vigencia.
     fun canBeDecidedOn(today: LocalDate): Boolean =
         remoteDecisionAllowed && status == ProposalStatus.PENDING && !today.isAfter(LocalDate.parse(validUntil))
 }
 
+// Comprueba si una propuesta vigente o aceptada impide enviar otra respuesta.
 internal fun Proposal.blocksNewProposal(today: LocalDate): Boolean =
     status == ProposalStatus.ACCEPTED || (status == ProposalStatus.PENDING && syncStatus != "CREATE_REJECTED" &&
         runCatching { !LocalDate.parse(validUntil).isBefore(today) }.getOrDefault(true))

@@ -18,6 +18,7 @@ import java.util.Date
 import java.util.Locale
 
 @Composable
+// Dibuja una tarjeta con información de una operación comercial.
 internal fun CommerceCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Surface(
         modifier.fillMaxWidth(),
@@ -29,5 +30,6 @@ internal fun CommerceCard(modifier: Modifier = Modifier, content: @Composable Co
     }
 }
 
+// Muestra una fecha de una operación comercial en el formato de la interfaz.
 internal fun commerceDate(millis: Long): String =
     DateFormat.getDateInstance(DateFormat.MEDIUM, Locale.forLanguageTag("es-PE")).format(Date(millis))

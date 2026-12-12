@@ -13,6 +13,7 @@ internal data class BuyerProfile(
     val email: String? = null,
     val photoPath: String? = null
 ) : Serializable {
+    // Normaliza los datos del perfil antes de validarlos o guardarlos.
     fun normalized(): BuyerProfile = copy(
         name = name.trim(),
         phone = phone.trim(),
@@ -21,6 +22,7 @@ internal data class BuyerProfile(
         district = district.trim()
     )
 
+    // Indica qué dato del perfil se debe corregir antes de guardarlo.
     fun validationMessage(): String? = when {
         name.length !in 2..120 -> "Escribe un nombre de entre 2 y 120 caracteres."
         phone.isNotEmpty() &&

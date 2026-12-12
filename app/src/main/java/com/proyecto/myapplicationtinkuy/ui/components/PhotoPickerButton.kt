@@ -17,6 +17,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
+// Permite elegir una imagen del dispositivo y cargarla cuando está configurado Cloudinary.
 internal fun PhotoPickerButton(
     destination: CloudinaryPhotos.Destination, onUploaded: (String) -> Unit, enabled: Boolean = true
 ) {

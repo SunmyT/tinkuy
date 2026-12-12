@@ -6,25 +6,29 @@ import com.proyecto.myapplicationtinkuy.model.catalog.ProductDraft
 import kotlinx.coroutines.flow.Flow
 
 interface ProductRepository {
+    // Observa los registros de la tabla local correspondiente.
     fun observeAll(): Flow<List<ProductEntity>>
-    /** Solo los productos activos: es lo que ve el comprador en el catálogo. */
+    // Observa los productos activos en Room.
     fun observeActive(): Flow<List<ProductEntity>>
+    // Observa las categorías que usa el catálogo para clasificar los productos.
     fun observeCategories(): Flow<List<CatalogCategory>>
+    // Busca localmente el registro que corresponde a ese identificador.
     suspend fun getById(id: String): ProductEntity?
-    suspend fun seedIfEmpty()
 
-    /** Crea un producto activo y devuelve su id. Lanza IllegalArgumentException si los datos no son válidos. */
+    // Guarda un producto activo y devuelve su identificador para sincronizarlo.
     suspend fun create(draft: ProductDraft): String
 
-    /** Edita un producto existente. Conserva su estado activo/inactivo. */
+    // Edita los datos de un producto conservando su visibilidad.
     suspend fun update(id: String, draft: ProductDraft)
 
-    /** Cambia la visibilidad sin alterar el stock ni las referencias históricas. */
+    // Cambia la visibilidad del producto sin modificar su stock.
     suspend fun setActive(id: String, ownerId: String, active: Boolean)
 
+    // Oculta un producto conservando su registro y sus referencias.
     suspend fun deactivate(id: String, ownerId: String) = setActive(id, ownerId, false)
 }
 
+// Valida que el producto se pueda comprar o cotizar desde esta cuenta.
 internal fun requireCommercialProduct(product: ProductEntity?, buyerId: String): ProductEntity {
     require(product != null && product.isActive) { "El producto no está disponible." }
     require(product.ownerId.isNotBlank() && product.ownerId != "unassigned") {

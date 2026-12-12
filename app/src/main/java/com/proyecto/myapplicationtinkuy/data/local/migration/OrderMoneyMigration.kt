@@ -2,14 +2,8 @@ package com.proyecto.myapplicationtinkuy.data.local.migration
 
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-/**
- * Migración 5 -> 6 de pedidos. Paso 3:
- *  - cada línea guarda una copia histórica del nombre del producto (product_name);
- *  - los precios y el envío pasan de soles a céntimos (unit_price_cents, shipping_cents).
- *
- * El nombre se toma del catálogo actual (tabla products); si el producto ya no existe se usa su id.
- * Se recrean las tablas (en vez de ALTER TABLE) para que queden idénticas a las Entity de Room.
- */
+// Convierte los importes antiguos a céntimos y conserva el nombre que tenía cada producto.
+// Si el producto ya no está en el catálogo, guarda su identificador como referencia.
 internal fun migrateOrderMoneyToV6(db: SupportSQLiteDatabase) {
     db.execSQL("CREATE TABLE orders_stage AS SELECT * FROM orders ORDER BY rowid")
     db.execSQL("CREATE TABLE order_items_stage AS SELECT * FROM order_items")
@@ -17,7 +11,6 @@ internal fun migrateOrderMoneyToV6(db: SupportSQLiteDatabase) {
     db.execSQL("DROP TABLE order_items")
     db.execSQL("DROP TABLE orders")
 
-    // Deben coincidir exactamente con las Entity de OrderEntity.kt.
     db.execSQL("""
         CREATE TABLE orders (
             id TEXT NOT NULL PRIMARY KEY,

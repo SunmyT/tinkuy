@@ -2,11 +2,8 @@ package com.proyecto.myapplicationtinkuy.data.local.migration
 
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-/**
- * Migración 4 -> 5 de pedidos. Paso 2: los estados pasan de Pending/InProgress/Delivered
- * a los nombres del contrato del equipo. Solo cambian valores; el esquema de las tablas no cambia.
- * Un pedido "InProgress" ya estaba en preparación, así que equivale a IN_PRODUCTION.
- */
+// Convierte los estados antiguos al formato comercial actual.
+// Un pedido que estaba en preparación queda como pedido en producción.
 internal fun migrateOrderStatusesToV5(db: SupportSQLiteDatabase) {
     db.execSQL(
         """

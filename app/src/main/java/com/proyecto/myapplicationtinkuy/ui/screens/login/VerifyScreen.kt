@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.sp
 import com.proyecto.myapplicationtinkuy.ui.auth.AuthUiState
 
 @Composable
+// Muestra la pantalla para confirmar que se verificó el correo.
 fun VerifyScreen(
     state: AuthUiState,
     email: String,

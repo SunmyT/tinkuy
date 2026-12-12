@@ -24,6 +24,7 @@ import java.util.UUID
 @RunWith(AndroidJUnit4::class)
 class UsbProposalRecoveryTest {
     @Test
+    // Comprueba que una propuesta quede en cola si se pierde conexión y se envíe al recuperarla.
     fun queuedProposalSurvivesLostFirestoreConnection() = runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val fixture = InstrumentationRegistry.getArguments().getString("controlledQuote")

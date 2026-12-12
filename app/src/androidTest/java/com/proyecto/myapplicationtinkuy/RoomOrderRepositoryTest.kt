@@ -8,7 +8,6 @@ import com.proyecto.myapplicationtinkuy.data.repository.RoomOrderRepository
 import com.proyecto.myapplicationtinkuy.model.order.InvalidOrderTransitionException
 import com.proyecto.myapplicationtinkuy.model.order.OrderSourceType
 import com.proyecto.myapplicationtinkuy.model.order.OrderStatus
-import com.proyecto.myapplicationtinkuy.model.order.ShopOrderItem
 import com.proyecto.myapplicationtinkuy.sync.SyncStatus
 import java.util.UUID
 import kotlinx.coroutines.async
@@ -27,9 +26,10 @@ class RoomOrderRepositoryTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
     @Test
+    // Comprueba que los pedidos sobrevivan al reabrir Room y que repetir una compra no cree otro pedido.
     fun checkoutIsIdempotentAndOrdersSurviveReopeningWithAccountIsolation() = runBlocking {
         val name = "checkout-" + UUID.randomUUID() + ".db"
-        val items = listOf(ShopOrderItem(Product.Alpaca, 2, 80), ShopOrderItem(Product.Coffee, 1))
+        val items = listOf(Product.Alpaca.line(2, 80), Product.Coffee.line(1))
         try {
             val order = withDatabase(name) { database ->
                 val repo = RoomOrderRepository(database)
@@ -57,9 +57,10 @@ class RoomOrderRepositoryTest {
     }
 
     @Test
+    // Comprueba que la compra conserve sus participantes y se identifique por su origen.
     fun createRecordsBuyerProducerAndSourceAndIsIdempotentPerSource() = runBlocking {
         val name = "source-" + UUID.randomUUID() + ".db"
-        val items = listOf(ShopOrderItem(Product.Retablo, 1, unitPrice = 95))
+        val items = listOf(Product.Retablo.line(1, unitPrice = 95))
         try {
             withDatabase(name) { database ->
                 val repo = RoomOrderRepository(database)
@@ -84,15 +85,17 @@ class RoomOrderRepositoryTest {
     }
 
     @Test
+    // Comprueba los cambios de estado válidos y los eventos guardados para cada cambio.
     fun statusChangesFollowTheAllowedTransitionsAndLeaveAnAuditTrail() = runBlocking {
         val name = "status-" + UUID.randomUUID() + ".db"
         try {
             withDatabase(name) { database ->
                 val repo = RoomOrderRepository(database)
                 val order = repo.create("buyer-a", "producer-1", com.proyecto.myapplicationtinkuy.model.order.OrderSourceType.CART,
-                    "checkout-1", listOf(ShopOrderItem(Product.Coffee, 1)))
+                    "checkout-1", listOf(Product.Coffee.line(1)))
                 assertEquals(OrderStatus.PENDING, order.status)
                 assertEquals(SyncStatus.PENDING_CREATE, order.syncStatus)
+                database.orderDao().updateStatus(order.id, order.status.name, SyncStatus.SYNCED.name)
 
                 try {
                     repo.updateStatus(order.id, OrderStatus.DELIVERED, "producer-1")
@@ -104,11 +107,13 @@ class RoomOrderRepositoryTest {
 
                 var current = order
                 listOf(OrderStatus.CONFIRMED, OrderStatus.IN_PRODUCTION, OrderStatus.SHIPPED, OrderStatus.DELIVERED)
-                    .forEach { next -> current = repo.updateStatus(order.id, next,
-                        if (next == OrderStatus.DELIVERED) "buyer-a" else "producer-1") }
+                    .forEach { next ->
+                        current = repo.updateStatus(order.id, next,
+                            if (next == OrderStatus.DELIVERED) "buyer-a" else "producer-1")
+                        assertEquals(SyncStatus.PENDING_UPDATE, current.syncStatus)
+                        database.orderDao().updateStatus(order.id, current.status.name, SyncStatus.SYNCED.name)
+                    }
                 assertEquals(OrderStatus.DELIVERED, current.status)
-                // Nunca llegó a Firestore, así que sigue siendo una creación pendiente.
-                assertEquals(SyncStatus.PENDING_CREATE, current.syncStatus)
 
                 val events = repo.observeEvents(order.id).first()
                 assertEquals(
@@ -134,13 +139,14 @@ class RoomOrderRepositoryTest {
     }
 
     @Test
+    // Comprueba que un cambio de estado de un pedido sincronizado se marque como pendiente de envío.
     fun anOrderAlreadySyncedBecomesPendingUpdateWhenItsStatusChanges() = runBlocking {
         val name = "synced-" + UUID.randomUUID() + ".db"
         try {
             withDatabase(name) { database ->
                 val repo = RoomOrderRepository(database)
                 val order = repo.create("buyer-a", "producer-1", com.proyecto.myapplicationtinkuy.model.order.OrderSourceType.CART,
-                    "checkout-1", listOf(ShopOrderItem(Product.Coffee, 1)))
+                    "checkout-1", listOf(Product.Coffee.line(1)))
                 database.orderDao().updateStatus(order.id, OrderStatus.PENDING.name, SyncStatus.SYNCED.name)
 
                 val updated = repo.updateStatus(order.id, OrderStatus.CANCELED, "buyer-a")
@@ -153,6 +159,7 @@ class RoomOrderRepositoryTest {
     }
 
     @Test
+    // Comprueba que actualizar un pedido que no existe no cree datos.
     fun updatingAnUnknownOrderFailsWithoutCreatingAnything() = runBlocking {
         val name = "unknown-" + UUID.randomUUID() + ".db"
         try {
@@ -172,6 +179,7 @@ class RoomOrderRepositoryTest {
     }
 
     @Test
+    // Comprueba que Room conserve los productos al actualizar un esquema antiguo y permita usar pedidos.
     fun migrationKeepsExistingProductsAndEnablesOrders() = runBlocking {
         val name = "room-v1-" + UUID.randomUUID() + ".db"
         try {
@@ -195,7 +203,7 @@ class RoomOrderRepositoryTest {
                 assertEquals("Tejido", database.productDao().getById("Alpaca")?.name)
                 val orders = RoomOrderRepository(database)
                 orders.create("buyer-a", "producer-1", com.proyecto.myapplicationtinkuy.model.order.OrderSourceType.CART,
-                    "migrated", listOf(ShopOrderItem(Product.Alpaca, 1)))
+                    "migrated", listOf(Product.Alpaca.line(1)))
                 assertEquals(85, orders.observeByOwner("buyer-a").first().single().total)
                 assertEquals(1, database.productDao().count())
             }
@@ -205,13 +213,15 @@ class RoomOrderRepositoryTest {
         Unit
     }
 
+    // Abre una base de prueba, ejecuta el caso y cierra la base al terminar.
     private suspend fun <T> withDatabase(name: String, test: suspend (AppDatabase) -> T): T {
         val database = Room.databaseBuilder(context, AppDatabase::class.java, name)
             .addMigrations(
                 AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4,
                 AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7,
                 AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10,
-                AppDatabase.MIGRATION_10_11, AppDatabase.MIGRATION_11_12, AppDatabase.MIGRATION_4_12, AppDatabase.MIGRATION_12_13
+                AppDatabase.MIGRATION_10_11, AppDatabase.MIGRATION_11_12, AppDatabase.MIGRATION_4_12, AppDatabase.MIGRATION_12_13,
+                AppDatabase.MIGRATION_13_14, AppDatabase.MIGRATION_14_15, AppDatabase.MIGRATION_15_16
             )
             .build()
         return try {

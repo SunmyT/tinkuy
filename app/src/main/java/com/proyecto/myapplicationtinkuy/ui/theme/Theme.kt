@@ -26,9 +26,10 @@ private val LightColorScheme = lightColorScheme(
 )
 
 @Composable
+// Aplica los colores y la tipografía que usan las pantallas de Tinkuy.
 fun MyApplicationTinkuyTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    // Dynamic color is available on Android 12+
+    // Los colores dinámicos están disponibles desde Android 12.
     dynamicColor: Boolean = false,
     content: @Composable () -> Unit
 ) {

@@ -1,6 +1,5 @@
 package com.proyecto.myapplicationtinkuy.data.repository
 
-import com.proyecto.myapplicationtinkuy.Product
 import com.proyecto.myapplicationtinkuy.data.local.dao.QuoteDao
 import com.proyecto.myapplicationtinkuy.model.order.OrderSourceType
 import com.proyecto.myapplicationtinkuy.model.order.ShopOrderItem
@@ -10,13 +9,11 @@ internal class RoomOrderCreator(
     private val orders: OrderRepository,
     private val quotes: QuoteDao
 ) : OrderCreator {
+    // Genera un pedido a partir de la propuesta aceptada sin duplicar su origen.
     override suspend fun createFromProposal(buyerId: String, proposal: Proposal): String {
         val quote = quotes.find(buyerId, proposal.requestId)
             ?: error("No encontramos la solicitud de esta propuesta.")
-        val product = Product.entries.firstOrNull { it.name == quote.productId }
-            ?: Product.Alpaca
         val item = ShopOrderItem(
-            product = product,
             quantity = quote.quantity,
             productName = quote.title,
             unitPriceCents = proposal.unitPriceCents,

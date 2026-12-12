@@ -29,6 +29,7 @@ class TinkuyApplication : Application(), Configuration.Provider {
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder().setWorkerFactory(workerFactory).build()
 
+    // Inicializa el componente cuando Android lo crea.
     override fun onCreate() {
         super.onCreate()
         scope.launch {

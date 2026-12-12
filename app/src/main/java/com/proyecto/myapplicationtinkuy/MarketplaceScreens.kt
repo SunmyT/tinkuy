@@ -32,10 +32,6 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.proyecto.myapplicationtinkuy.Product.Alpaca
-import com.proyecto.myapplicationtinkuy.Product.Ceramic
-import com.proyecto.myapplicationtinkuy.Product.Retablo
-import com.proyecto.myapplicationtinkuy.Product.Sheep
 import com.proyecto.myapplicationtinkuy.ui.theme.MyApplicationTinkuyTheme
 import com.proyecto.myapplicationtinkuy.ui.screens.login.LoginScreen
 import com.proyecto.myapplicationtinkuy.ui.screens.welcome.WelcomeScreen
@@ -50,7 +46,6 @@ import com.proyecto.myapplicationtinkuy.ui.screens.NotificationsScreen
 import com.proyecto.myapplicationtinkuy.ui.components.Page
 import com.proyecto.myapplicationtinkuy.ui.components.Header
 import com.proyecto.myapplicationtinkuy.ui.order.OrderFilter
-import com.proyecto.myapplicationtinkuy.model.order.ShopOrderItem
 import com.proyecto.myapplicationtinkuy.model.order.formatCents
 import com.proyecto.myapplicationtinkuy.ui.order.OrdersScreen
 import com.proyecto.myapplicationtinkuy.ui.order.TrackingScreen
@@ -72,68 +67,7 @@ import com.proyecto.myapplicationtinkuy.ui.products.ProductViewModel
 
 
 @Composable
-internal fun Cart(
-    go: (Screen) -> Unit,
-    snapshot: com.proyecto.myapplicationtinkuy.model.cart.CartSnapshot,
-    changeQuantity: (String, Int) -> Unit,
-    isSaving: Boolean,
-    orderError: String?,
-    back: () -> Unit,
-    onConfirm: () -> Unit
-) = Page(Screen.Cart, go) {
-    val canConfirm = snapshot.checkoutProducts.isNotEmpty()
-    Column(Modifier.fillMaxSize()) {
-        Header("Carrito", back = back)
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            snapshot.items.forEach { item ->
-                val pending = item.productId in snapshot.pendingProducts
-                val stock = snapshot.available[item.productId] ?: 0
-                CartLine(item, !isSaving && !pending, stock, pending, item.productId in snapshot.rejectedProducts,
-                    { changeQuantity(item.productId, -1) }, { changeQuantity(item.productId, 1) },
-                    { changeQuantity(item.productId, -item.quantity) })
-                HorizontalDivider(color = Line)
-            }
-        }
-        val total = snapshot.items.filter { it.productId in snapshot.checkoutProducts }
-            .sumOf { it.quantity.toLong() * it.unitPriceCents }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 35.dp), horizontalArrangement = Arrangement.SpaceBetween) { Text("Total a confirmar", fontSize = 20.sp); Text(formatCents(total), fontSize = 23.sp) }
-        Spacer(Modifier.height(24.dp))
-        if (snapshot.blockedProducerGroups > 0) {
-            Text(
-                if (canConfirm) "Solo se enviarán los pedidos con una línea por productor. Los demás productos seguirán en el carrito."
-                else "Estos grupos tienen varias líneas por productor. Esta versión solo confirma una línea por pedido. Tus productos seguirán en el carrito.",
-                modifier = Modifier.padding(horizontal = 23.dp, vertical = 8.dp),
-                color = Muted
-            )
-        }
-        OrderFeedback(orderError ?: snapshot.checkoutError)
-        BlackButton(
-            if (isSaving) "Guardando…" else "Confirmar",
-            Modifier.fillMaxWidth().padding(horizontal = 23.dp),
-            enabled = !isSaving && canConfirm,
-            action = onConfirm
-        )
-        Spacer(Modifier.height(18.dp))
-    }
-}
-
-@Composable
-internal fun EmptyCart(go: (Screen) -> Unit, back: () -> Unit) = Page(Screen.Cart, go) {
-    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Header("Carrito", back = back)
-        Box(
-            Modifier.padding(top = 24.dp, bottom = 16.dp).size(88.dp).background(AccentSoft, CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            TinkuyIcon(AppIcon.Cart, Modifier.size(42.dp), Accent)
-        }
-        Text("Tu carrito está vacío", color = Ink, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
-        Text("Selecciona los productos que deseas adquirir para", color = Color(0xFF676767), fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp)); Text("añadirlo al carrito", color = Color(0xFF676767), fontSize = 12.sp)
-        Spacer(Modifier.height(27.dp)); BlackButton("Volver al Inicio", Modifier.width(214.dp)) { go(Screen.Home) }; Spacer(Modifier.weight(1f))
-    }
-}
-
-@Composable
+// Muestra el resultado del pedido y el acceso a su historial.
 internal fun OrderDone(go: (Screen) -> Unit) = Page(Screen.OrderDone, go) {
     Success("Pedido registrado", "La solicitud se guardó en este dispositivo. Las líneas se retiran del carrito tras la confirmación.", "Ver mis pedidos") {
         go(Screen.Orders)
@@ -141,6 +75,7 @@ internal fun OrderDone(go: (Screen) -> Unit) = Page(Screen.OrderDone, go) {
 }
 
 @Composable
+// Muestra el formulario de gestión del perfil de la cuenta.
 internal fun Profile(
     go: (Screen) -> Unit,
     name: String,
@@ -199,6 +134,7 @@ internal fun Profile(
 }
 
 @Composable
+// Muestra el historial que corresponde a la cuenta actual.
 internal fun History(go: (Screen) -> Unit, producerMode: Boolean, back: () -> Unit) = Page(Screen.History, go) {
     Column(Modifier.fillMaxSize()) {
         Header("Historial comercial", back = back)
@@ -214,6 +150,7 @@ internal fun History(go: (Screen) -> Unit, producerMode: Boolean, back: () -> Un
 }
 
 @Composable
+// Muestra las opciones de configuración disponibles para la cuenta.
 internal fun Settings(go: (Screen) -> Unit, back: () -> Unit) = Page(Screen.Settings, go) {
     Column(Modifier.fillMaxSize()) {
         Header("Configuración", back = back); Text("Gestiona tu información en Tinkuy", Modifier.padding(27.dp, 26.dp), color = Color(0xFF616161), fontSize = 14.sp)
@@ -223,6 +160,7 @@ internal fun Settings(go: (Screen) -> Unit, back: () -> Unit) = Page(Screen.Sett
 }
 
 @Composable
+// Muestra las opciones de ayuda que ofrece la aplicación.
 internal fun Help(go: (Screen) -> Unit, back: () -> Unit) = Page(Screen.Help, go) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Header("Ayuda", back = back); Text("Soporte para tu cuenta en Tinkuy", Modifier.padding(27.dp, 27.dp, 27.dp, 35.dp), color = Color(0xFF616161), fontSize = 14.sp)
@@ -234,6 +172,7 @@ internal fun Help(go: (Screen) -> Unit, back: () -> Unit) = Page(Screen.Help, go
 }
 
 @Composable
+// Muestra el estado de sincronización y sus opciones de recuperación.
 internal fun Sync(
     go: (Screen) -> Unit,
     back: () -> Unit,
@@ -258,157 +197,18 @@ internal fun Sync(
 }
 
 @Composable
+// Abre la pantalla con la información del proyecto.
 internal fun About(go: (Screen) -> Unit, back: () -> Unit) = Page(Screen.About, go) {
-    var showCredits by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Header("Acerca de Tinkuy", back = back)
         Box(Modifier.size(60.dp).clip(RoundedCornerShape(6.dp)).background(Green), contentAlignment = Alignment.Center) { Text("T", color = Color.White, fontSize = 35.sp, fontWeight = FontWeight.Bold) }
         Spacer(Modifier.height(12.dp)); Text("Tinkuy", fontWeight = FontWeight.Bold, fontSize = 14.sp); Spacer(Modifier.height(10.dp)); Text("Marketplace que conecta a compradores", color = Color(0xFF5D5D5D), fontSize = 11.sp); Spacer(Modifier.height(9.dp)); Text("con artesanos, y te permite consultar tu", color = Color(0xFF5D5D5D), fontSize = 11.sp); Spacer(Modifier.height(9.dp)); Text("información aun sin conexión.", color = Color(0xFF5D5D5D), fontSize = 11.sp); Spacer(Modifier.height(36.dp))
-        InfoPair("Versión", "1.0.0"); InfoPair("Perfil actual", "Comprador"); InfoPair("Modo sin conexión", "Disponible"); Menu("", "Términos y condiciones", 0.dp) {}; Menu("", "Políticas de privacidad", 0.dp) {}
-        Menu("", "Créditos de las fotografías", 0.dp) { showCredits = true }
-    }
-    if (showCredits) PhotoCredits { showCredits = false }
-}
-
-private data class PhotoCredit(val author: String, val source: String, val license: String, val licenseUrl: String)
-
-private val photoCredits = listOf(
-    PhotoCredit("Eugenia Remark · Suéter crema",
-        "https://www.pexels.com/photo/a-cream-sweater-hanging-on-a-clothes-hanger-13918752/",
-        "Licencia de Pexels", "https://www.pexels.com/license/"),
-    PhotoCredit("Jorgeluishp · Cerámica de Chulucanas",
-        "https://commons.wikimedia.org/wiki/File:Ceramica-chulucanas.jpg",
-        "CC BY-SA 4.0", "https://creativecommons.org/licenses/by-sa/4.0/"),
-    PhotoCredit("Anna.Massini · Suéter tejido a mano",
-        "https://commons.wikimedia.org/wiki/File:Maglione_realizzato_con_i_ferri.jpg",
-        "CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/"),
-    PhotoCredit("EduardoZambrano · Retablo ayacuchano",
-        "https://commons.wikimedia.org/wiki/File:Retablo_ayacuchano_(38621536495).jpg",
-        "CC BY-SA 2.0", "https://creativecommons.org/licenses/by-sa/2.0/"),
-    PhotoCredit("Annerella · Café peruano en grano",
-        "https://commons.wikimedia.org/wiki/File:Peruvian_Coffee_Beans.jpg",
-        "CC BY-SA 3.0", "https://creativecommons.org/licenses/by-sa/3.0/")
-)
-
-@Composable
-internal fun PhotoCredits(dismiss: () -> Unit) {
-    val uriHandler = LocalUriHandler.current
-    AlertDialog(
-        onDismissRequest = dismiss,
-        title = { Text("Créditos de las fotografías") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("Imágenes referenciales. Se muestran recortadas para ajustarse a la pantalla.")
-                photoCredits.forEach { credit ->
-                    HorizontalDivider(Modifier.padding(vertical = 8.dp), color = Line)
-                    Text(credit.author)
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TextButton(onClick = { uriHandler.openUri(credit.source) }) { Text("Fuente") }
-                        TextButton(onClick = { uriHandler.openUri(credit.licenseUrl) }) { Text(credit.license) }
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = dismiss) { Text("Cerrar") } }
-    )
-}
-
-private val demoProposals = listOf(
-    ShopOrderItem(Alpaca, 4),
-    ShopOrderItem(Sheep, 2),
-    ShopOrderItem(Retablo, 2)
-)
-
-@Composable
-internal fun Proposals(
-    go: (Screen) -> Unit,
-    handled: Set<String>,
-    isSaving: Boolean,
-    orderError: String?,
-    onAccept: (ShopOrderItem) -> Unit,
-    onReject: (ShopOrderItem) -> Unit
-) = Page(Screen.Proposals, go) {
-    var selected by rememberSaveable { mutableStateOf<ShopOrderItem?>(null) }
-    val proposals = demoProposals.filter { it.product.name !in handled }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Header("Propuestas recibidas") { go(Screen.History) }
-        Text("Propuestas de ejemplo", Modifier.padding(horizontal = 24.dp), color = Muted)
-        OrderFeedback(orderError)
-        if (proposals.isEmpty()) {
-            Text("No tienes propuestas por revisar.", Modifier.padding(24.dp), color = Muted)
-        }
-        proposals.forEach { item ->
-            Proposal(item, !isSaving, { selected = item }, { onAccept(item) }, { onReject(item) })
-        }
-    }
-    selected?.let { item ->
-        AlertDialog(
-            onDismissRequest = { selected = null },
-            title = { Text(item.product.title) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(item.product.maker)
-                    Text("Cantidad: " + item.quantity)
-                    Text("Precio por unidad: " + formatCents(item.unitPriceCents))
-                    Text("Total: " + formatCents(item.subtotalCents), fontWeight = FontWeight.SemiBold)
-                }
-            },
-            confirmButton = {
-                TextButton(enabled = !isSaving, onClick = {
-                    selected = null
-                    onAccept(item)
-                }) { Text("Aceptar propuesta") }
-            },
-            dismissButton = { TextButton(onClick = { selected = null }) { Text("Cerrar") } }
-        )
+        InfoPair("Versión", "1.0.0"); InfoPair("Perfil actual", if (LocalProducerMode.current) "Productor" else "Comprador"); InfoPair("Modo sin conexión", "Disponible"); Menu("", "Términos y condiciones", 0.dp) {}; Menu("", "Políticas de privacidad", 0.dp) {}
     }
 }
 
 @Composable
-private fun OrderFeedback(error: String?) {
-    if (error != null) {
-        Text(error, Modifier.padding(horizontal = 23.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.error)
-    }
-}
-
-@Composable
-private fun CartLine(
-    item: ShopOrderItem, enabled: Boolean, stock: Int, pending: Boolean, rejected: Boolean,
-    down: () -> Unit, up: () -> Unit, remove: () -> Unit
-) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 113.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (item.product.name == item.productId) Thumb(item.product, Modifier.size(86.dp))
-        Column(Modifier.padding(start = 16.dp).weight(1f)) {
-            Text(item.productName, fontSize = 14.sp)
-            Text(formatCents(item.unitPriceCents), fontSize = 13.sp, color = Muted)
-            Text(when {
-                pending -> "Confirmación pendiente"
-                item.quantity > stock -> "Stock insuficiente. Disponibles: $stock"
-                rejected -> "Compra rechazada. Ajusta esta línea para volver a incluirla."
-                else -> "Disponibles: $stock"
-            }, fontSize = 12.sp, color = Muted)
-            if (!pending) TextButton(enabled = enabled, onClick = remove) { Text("Eliminar") }
-        }
-        Row(Modifier.padding(end = 17.dp), verticalAlignment = Alignment.CenterVertically) {
-            CountButton("−", enabled, down)
-            Text(item.quantity.toString(), Modifier.padding(horizontal = 13.dp), fontSize = 16.sp)
-            CountButton("+", enabled && item.quantity < stock, up)
-        }
-    }
-}
-
-@Composable
-private fun CountButton(label: String, enabled: Boolean, action: () -> Unit) =
-    Text(
-        label,
-        Modifier.size(36.dp).background(Color(0xFFF3F3F3)).clickable(enabled = enabled, onClick = action),
-        color = if (enabled) Ink else Muted,
-        fontSize = 21.sp,
-        fontWeight = FontWeight.Bold,
-        textAlign = TextAlign.Center
-    )
-
-@Composable
+// Muestra la confirmación de que terminó el flujo de la pantalla.
 internal fun Success(title: String, text: String, actionLabel: String, action: () -> Unit) {
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         Text(title, fontSize = 26.sp); Spacer(Modifier.height(20.dp)); Box(Modifier.size(101.dp).clip(RoundedCornerShape(11.dp)).background(Color.Black), contentAlignment = Alignment.Center) { Text("✓", Modifier.padding(bottom = 13.dp), color = Color.White, fontSize = 85.sp) }
@@ -417,6 +217,7 @@ internal fun Success(title: String, text: String, actionLabel: String, action: (
 }
 
 @Composable
+// Abre y selecciona el flujo inicial de las pantallas de la cuenta.
 internal fun Menu(icon: String, label: String, margin: Dp = 33.dp, action: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = margin).heightIn(min = 58.dp).clickable(onClick = action),
@@ -441,6 +242,7 @@ internal fun Menu(icon: String, label: String, margin: Dp = 33.dp, action: () ->
 }
 
 @Composable
+// Presenta una opción de ayuda junto con su icono.
 internal fun HelpLine(icon: String, title: String, detail: String) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 34.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(icon, Modifier.size(36.dp).clip(RoundedCornerShape(7.dp)).background(Color(0xFFE1E1E1)).padding(top = 4.dp), fontSize = 25.sp, textAlign = TextAlign.Center)
@@ -449,27 +251,7 @@ internal fun HelpLine(icon: String, title: String, detail: String) {
 }
 
 @Composable
+// Presenta un dato acompañado de su etiqueta en la ficha.
 internal fun InfoPair(label: String, value: String) = Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalArrangement = Arrangement.SpaceBetween) {
     Text(label, fontSize = 16.sp); Text(value, color = Color(0xFF656565), fontSize = 16.sp)
-}
-
-@Composable
-private fun Proposal(item: ShopOrderItem, enabled: Boolean, open: () -> Unit, accept: () -> Unit, reject: () -> Unit) {
-    val product = item.product
-    Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 14.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Thumb(product, Modifier.size(69.dp).clip(RoundedCornerShape(12.dp)))
-            Column(Modifier.weight(1f)) {
-                Text(product.title, fontSize = 17.sp)
-                Text(product.maker, color = Muted, fontSize = 12.sp)
-                Text(item.quantity.toString() + " unid.", fontSize = 14.sp)
-            }
-        }
-        Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            BlackButton("Confirmar", Modifier.weight(1f), enabled = enabled, action = accept)
-            OutlinedButton(onClick = reject, enabled = enabled, modifier = Modifier.weight(1f).height(47.dp)) { Text("Rechazar") }
-        }
-        TextButton(onClick = open, modifier = Modifier.align(Alignment.End)) { Text("Ver detalle") }
-        HorizontalDivider(Modifier.padding(top = 8.dp), color = Line)
-    }
 }

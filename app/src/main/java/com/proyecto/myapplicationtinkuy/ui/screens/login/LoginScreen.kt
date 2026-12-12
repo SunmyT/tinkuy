@@ -40,6 +40,7 @@ import com.proyecto.myapplicationtinkuy.ui.theme.TinkuyGreen
 import androidx.compose.ui.text.font.FontFamily
 
 @Composable
+// Muestra el formulario para iniciar sesión.
 fun LoginScreen(
     state: AuthUiState,
     onLogin: (email: String, password: String) -> Unit,

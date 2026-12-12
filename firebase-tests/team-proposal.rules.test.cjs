@@ -14,6 +14,7 @@ const profile = {
     updatedAt: 1800000000000,
 };
 
+// Prepara un entorno aislado con las reglas que se van a comprobar.
 before(async () => {
     env = await initializeTestEnvironment({
         projectId: "demo-tinkuy-profile",
@@ -21,12 +22,15 @@ before(async () => {
     });
 });
 
+// Cierra el entorno de prueba y libera los recursos del emulador.
 after(async () => { await env?.cleanup(); });
 
+// Crea un contexto de Firestore que representa a la cuenta de prueba indicada.
 function account(uid) {
     return env.authenticatedContext(uid, { email: `${uid}@example.test` }).firestore();
 }
 
+// Comprueba que los perfiles antiguos se puedan editar sin una fecha de creación.
 test("legacy numeric profiles can be updated without a createdAt field", async () => {
     const owner = doc(account("buyer-a"), "users/buyer-a");
     const foreign = doc(account("buyer-b"), "users/buyer-a");
@@ -41,6 +45,7 @@ test("legacy numeric profiles can be updated without a createdAt field", async (
     await assertFails(deleteDoc(owner));
 });
 
+// Comprueba que los perfiles nuevos usen la fecha del servidor y conserven su fecha de creación.
 test("new profiles accept server timestamps and keep createdAt immutable", async () => {
     const owner = doc(account("new-account"), "users/new-account");
     await assertSucceeds(setDoc(owner, {
@@ -51,6 +56,7 @@ test("new profiles accept server timestamps and keep createdAt immutable", async
     await assertFails(updateDoc(owner, { createdAt: serverTimestamp(), updatedAt: serverTimestamp() }));
 });
 
+// Comprueba el acceso previsto y que no se puedan reasignar los identificadores protegidos.
 test("existing collection access is preserved and authorization identifiers cannot be reassigned", async () => {
     const buyer = account("buyer-a");
     const producer = account("producer-a");

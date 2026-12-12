@@ -22,7 +22,10 @@ internal class MarketplaceRepositories(
     private val database: AppDatabase,
     buyerRepository: BuyerRepository = RoomBuyerRepository(database.buyerDao()),
     private val schedule: (String) -> Unit = {},
-    val replenishStock: (suspend (String, String, String, Int) -> Unit)? = null
+    val replenishStock: (suspend (String, String, String, Int) -> Unit)? = null,
+    val publicProducers: com.proyecto.myapplicationtinkuy.data.remote.PublicProducersRemote? = null,
+    val reviews: com.proyecto.myapplicationtinkuy.data.remote.OrderReviewsRemote? = null,
+    val soldUnits: () -> kotlinx.coroutines.flow.Flow<Map<String, Long>> = { kotlinx.coroutines.flow.flowOf(emptyMap()) }
 ) {
     val products: ProductRepository = ProductRepositoryImpl(database.productDao(), database.categoryDao(), schedule)
     private val roomOrders = RoomOrderRepository(database, schedule = schedule)
@@ -32,6 +35,7 @@ internal class MarketplaceRepositories(
     val buyer: BuyerRepository = buyerRepository
     val proposals: ProposalRepository = RoomProposalRepository(database.proposalDao(), onChange = schedule, requests = database.quoteDao(), database = database)
     val orderCreator: OrderCreator = RoomOrderCreator(orders, database.quoteDao())
+    // Crea o recupera el pedido de la propuesta aceptada dentro de una transacción local.
     suspend fun acceptProposal(uid: String, id: String): String {
         val orderId = database.withTransaction {
             database.orderDao().findBySource(uid, OrderSourceType.PROPOSAL.name, id)?.order?.id

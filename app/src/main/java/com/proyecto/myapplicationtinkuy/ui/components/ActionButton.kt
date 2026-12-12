@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.sp
 import com.proyecto.myapplicationtinkuy.ui.theme.TinkuyGreen
 
 @Composable
+// Dibuja un botón oscuro para las acciones principales de la pantalla.
 internal fun BlackButton(
     label: String,
     modifier: Modifier = Modifier,

@@ -3,16 +3,8 @@ package com.proyecto.myapplicationtinkuy.data.local.migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import java.util.UUID
 
-/**
- * Migración 3 -> 4 de pedidos. Paso 1: el ID del pedido pasa de Int a UUID String.
- *
- * Se conservan todos los pedidos y la relación con sus líneas (tabla de equivalencias old_id -> new_id)
- * y el orden en que se muestran. No se usa ALTER TABLE ... RENAME (su efecto sobre las claves foráneas
- * cambia entre versiones de SQLite en Android): se copian los datos a tablas de paso, se recrean las
- * tablas finales y se vuelve a cargar. No hay fallbackToDestructiveMigration.
- *
- * Los siguientes pasos del módulo de pedidos agregan más columnas a esta misma migración.
- */
+// Cambia los identificadores numéricos de los pedidos a UUID sin perder sus líneas.
+// Usa tablas temporales para conservar las relaciones y el orden de los registros.
 internal fun migrateOrdersToV4(db: SupportSQLiteDatabase) {
     db.execSQL("CREATE TABLE order_id_map (old_id INTEGER NOT NULL PRIMARY KEY, new_id TEXT NOT NULL)")
     db.query("SELECT id FROM orders").use { cursor ->
@@ -41,7 +33,6 @@ internal fun migrateOrdersToV4(db: SupportSQLiteDatabase) {
     db.execSQL("DROP TABLE order_items")
     db.execSQL("DROP TABLE orders")
 
-    // Deben coincidir exactamente con las Entity de OrderEntity.kt.
     db.execSQL("""
         CREATE TABLE orders (
             id TEXT NOT NULL PRIMARY KEY,
