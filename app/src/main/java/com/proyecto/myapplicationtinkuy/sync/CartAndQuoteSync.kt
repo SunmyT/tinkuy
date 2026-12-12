@@ -27,7 +27,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 @Singleton
-internal class SunmySync @Inject constructor(
+internal class CartAndQuoteSync @Inject constructor(
     private val database: AppDatabase,
     private val firestore: FirebaseFirestore,
     private val auth: AuthRepository

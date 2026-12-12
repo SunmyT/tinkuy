@@ -3,7 +3,7 @@ package com.proyecto.myapplicationtinkuy.data.local.migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 // Integra las tablas de carrito, cotizaciones y propuestas del esquema anterior.
-internal fun migrateSunmyToV12(db: SupportSQLiteDatabase) {
+internal fun migrateCartAndQuotesToV12(db: SupportSQLiteDatabase) {
     db.execSQL("ALTER TABLE cart_items ADD COLUMN id TEXT NOT NULL DEFAULT ''")
     db.execSQL("ALTER TABLE cart_items ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0")
     db.execSQL("ALTER TABLE cart_items ADD COLUMN sync_status TEXT NOT NULL DEFAULT 'PENDING_CREATE'")
